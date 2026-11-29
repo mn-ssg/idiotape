@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko" class="locked">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IDIOTAPE</title>
+<link rel="preload" href="assets/fonts/MartianMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Syne-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Orbit-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+
+<!-- 배경: 블렌더 영상 판 + 구름 판 + 화면 전체 효과 (js/stage.js) -->
+<canvas id="stage"></canvas>
+<!-- 손동작 표시: 손 표시 · 손바닥 훑는 선 · 안내 손 (js/hud.js) -->
+<canvas id="hud"></canvas>
+
+<div id="ui">
+  <img class="logo-corner" src="assets/img/logo.svg" alt="IDIOTAPE">
+
+  <div class="toggles">
+    <button id="sound" class="toggle on" type="button"><span>SOUND</span><b>ON</b></button>
+    <button id="cam" class="toggle" type="button"><span>CAM</span><i class="dot"></i><b>OFF</b></button>
+  </div>
+
+  <!-- 00 시작 -->
+  <section id="hero">
+    <!-- 글자 빛: 꺼진 겹(선만) 위에 켜진 겹(채움). 켜진 겹은 빛이 닿은 곳만 보인다 -->
+    <h1 class="lit">
+      <img class="logo off" src="assets/img/logo-line.svg" alt="IDIOTAPE">
+      <img class="logo on" src="assets/img/logo.svg" alt="">
+    </h1>
+    <button id="play" class="btn" type="button"><i class="icon-play"></i>PRESS PLAY</button>
+    <p class="hint">HEADPHONES ON  ·  CAMERA ON</p>
+  </section>
+
+  <!-- 01 멈춘 도시 -->
+  <section id="s01" class="scene-text">
+    <p class="no">01</p>
+    <h2 class="title lit">
+      <span class="off">THE CITY<br>STOPPED</span>
+      <span class="on" aria-hidden="true">THE CITY<br>STOPPED</span>
+    </h2>
+  </section>
+
+  <!-- 02 거실 · 물체가 멈추면 왼쪽에 글 -->
+  <section id="s02">
+    <div class="pins"></div>
+    <article class="panel">
+      <p class="tag">01 / 05     WHO</p>
+      <h2 class="title lit"><span class="off">IDIOTAPE</span><span class="on" aria-hidden="true">IDIOTAPE</span></h2>
+      <p class="desc"><span class="ln">2008년 서울에서 시작한</span><span class="ln">3인조 일렉트로닉 록 밴드</span></p>
+      <i class="rule"></i>
+      <ul class="facts"><li class="ln">DGURU  ·  ZEZE  ·  DR</li><li class="ln">DEBUT  2010  ·  EP 0805</li><li class="ln">LATEST  2026  ·  SUBHUMAN</li></ul>
+    </article>
+    <article class="panel">
+      <p class="tag">02 / 05     SOUND</p>
+      <h2 class="title lit"><span class="off">2 SYNTHS,<br>1 DRUM KIT</span><span class="on" aria-hidden="true">2 SYNTHS,<br>1 DRUM KIT</span></h2>
+      <p class="desc"><span class="ln">신시사이저 두 대와 드럼 한 대.</span><span class="ln">록 밴드보다 더 밴드 같은 전자 음악</span></p>
+      <i class="rule"></i>
+      <ul class="facts"><li class="ln">DGURU — SYNTH</li><li class="ln">ZEZE — SYNTH</li><li class="ln">DR — DRUMS</li></ul>
+    </article>
+    <article class="panel">
+      <p class="tag">03 / 05     NAME</p>
+      <h2 class="title lit scatter"><span class="off">IDIOT<br>+ TAPE</span><span class="on" aria-hidden="true">IDIOT<br>+ TAPE</span></h2>
+      <p class="desc"><span class="ln">카세트테이프와 아날로그 장비를</span><span class="ln">좋아해서 붙인 이름</span></p>
+      <i class="rule"></i>
+      <ul class="facts"><li class="ln">T 하나를 빼면 IDIOT + APE</li></ul>
+    </article>
+    <article class="panel">
+      <p class="tag">04 / 05     RECORDS</p>
+      <h2 class="title lit"><span class="off">4 ALBUMS,<br>2 EPS</span><span class="on" aria-hidden="true">4 ALBUMS,<br>2 EPS</span></h2>
+      <p class="desc"><span class="ln">2010년 첫 EP부터</span><span class="ln">2026년 정규 4집까지</span></p>
+      <i class="rule"></i>
+      <ul class="facts"><li class="ln">0805 · 11111101 · TOURS</li><li class="ln">RE · DYSTOPIAN · SUBHUMAN</li></ul>
+    </article>
+    <article class="panel">
+      <p class="tag">05 / 05     AWARD</p>
+      <h2 class="title lit"><span class="off">BEST<br>ALBUM</span><span class="on" aria-hidden="true">BEST<br>ALBUM</span></h2>
+      <p class="desc"><span class="ln">한국대중음악상</span><span class="ln">최우수 댄스 &amp; 일렉트로닉 음반</span></p>
+      <i class="rule"></i>
+      <ul class="facts"><li class="ln">2012  ·  11111101</li><li class="ln">2018  ·  두 번째 수상</li></ul>
+    </article>
+  </section>
+
+  <!-- 03 방 안의 CRT · 책상 앞에 멈추면 -->
+  <section id="s03" class="scene-text">
+    <p class="no">03</p>
+    <h2 class="title lit"><span class="off">HELLO?</span><span class="on" aria-hidden="true">HELLO?</span></h2>
+    <p class="sub">SHOW YOUR PALM</p>
+  </section>
+
+  <!-- 04 카세트 감기 · 카세트가 눈앞에 멈추면 원을 두 바퀴 그려 감는다. 제목은 감은 만큼 왼쪽부터 채워진다 -->
+  <section id="s04" class="scene-text">
+    <p class="no">04</p>
+    <h2 class="title lit"><span class="off">REWIND IT</span><span class="on" aria-hidden="true">REWIND IT</span></h2>
+    <p class="sub">DRAW TWO CIRCLES</p>
+  </section>
+
+  <!-- 05 애니메이션 · 재생 게이지: 1px 선 한 줄 + 시간. 본 부분은 종이색, 남은 부분은 20% (js/scene05.js)
+       PLAY를 누르면 멈춤 · 재생, 선을 누르거나 끌면 그 시간으로 옮겨 간다 -->
+  <section id="s05">
+    <i class="shade"></i>
+    <button class="state" type="button" aria-label="Play / pause"><i></i><span>PLAY</span></button>
+    <p class="time"><b>00:00</b> / <span>01:19</span></p>
+    <div class="bar"><i></i></div>
+    <!-- 애니메이션 소리 크기: 1px 선 + 점을 끌거나 눌러서(키보드는 ← →) -->
+    <label class="vol"><span>VOL</span><input id="vol" type="range" min="0" max="100" value="80" aria-label="Video volume"><b>80</b></label>
+  </section>
+
+  <!-- 06 게임 · TV 앞에 멈추면 제목과 표지 한 장이 가운데. 표지 아래 이름 · FLIP, 양옆 ‹ ›는 js/scene06.js가 표지 자리에 맞춰 놓는다 -->
+  <section id="s06">
+    <div class="head">
+      <p class="no">06</p>
+      <h2 class="title lit"><span class="off">INSERT A CHIP</span><span class="on" aria-hidden="true">INSERT A CHIP</span></h2>
+      <p class="sub">SWIPE TO BROWSE</p>
+    </div>
+    <p class="name"><b>01 / 03</b><span>LOOP NIGHT</span></p>
+    <button class="arrow prev" type="button" aria-label="Previous game">‹</button>
+    <button class="arrow next" type="button" aria-label="Next game">›</button>
+    <button class="flip" type="button">FLIP</button>
+    <button class="skip" type="button">SCROLL TO SKIP ↓</button>
+  </section>
+
+  <!-- 거울 창: 웹캠 속 나와 손 뼈대. 03에서 CRT 화면 속 얼굴이 빠져나와 여기에 놓인다 -->
+  <div id="mirror"><span>YOU</span><canvas></canvas></div>
+
+  <!-- 장면 진행 -->
+  <div class="progress">
+    <span id="scene-no">00 / 08</span>
+    <div class="line"><i class="fill"></i><i class="dot"></i></div>
+  </div>
+</div>
+
+<!-- 06 게임 화면: 고른 게임을 그대로 띄운다(games/<이름>/index.html). 닫으면 비운다 -->
+<div id="game">
+  <iframe title="GAME" allow="autoplay; fullscreen; gamepad" tabindex="0"></iframe>
+  <button class="exit" type="button">EXIT GAME  ✕</button>
+</div>
+
+<!-- 전체 스크롤 길이 -->
+<div id="scroll"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

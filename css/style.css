@@ -1,0 +1,300 @@
+/* IDIOTAPE — TAPED ARCADE · THIN LINE
+   피그마 화면은 1920 × 1080. 모든 치수는 그 값에 --u를 곱해 화면 크기에 맞춘다. */
+
+@font-face {
+  font-family: "Martian Mono";
+  src: url("../assets/fonts/MartianMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Syne";
+  src: url("../assets/fonts/Syne-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Orbit";   /* 한글. 쓰는 글자만 담음 */
+  src: url("../assets/fonts/Orbit-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+:root {
+  --ink: #0e0e10;
+  --paper: #f2efe9;
+  --red: #e8392e;
+  --paper-rgb: 242, 239, 233;
+  --u: min(calc(100vw / 1920), calc(100vh / 1080));
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { background: var(--ink); scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+html.locked { overflow: hidden; }
+
+body {
+  color: var(--paper);
+  font-family: "Martian Mono", "Orbit", ui-monospace, monospace;
+  font-size: calc(12 * var(--u));
+  letter-spacing: 0.08em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#hud { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#scroll { height: calc(30000px + 100vh); }
+
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui button { pointer-events: auto; }
+
+/* 왼쪽 위 로고 · 높이 26 */
+.logo-corner {
+  position: absolute; left: calc(64 * var(--u)); top: calc(52 * var(--u));
+  width: calc(142.75 * var(--u)); height: calc(26 * var(--u));
+}
+
+/* 오른쪽 위 켜고 끄기 */
+.toggles {
+  position: absolute; right: calc(64 * var(--u)); top: calc(60 * var(--u));
+  display: flex; gap: calc(43 * var(--u));
+}
+.toggle { display: flex; align-items: center; gap: calc(10 * var(--u)); }
+.toggle span { color: rgba(var(--paper-rgb), 0.6); }
+.toggle b { font-weight: 400; color: rgba(var(--paper-rgb), 0.4); }
+.toggle.on b { color: var(--paper); }
+.toggle .dot {
+  display: none; width: calc(7 * var(--u)); height: calc(7 * var(--u));
+  border-radius: 50%; background: var(--red); margin-right: calc(-2 * var(--u));
+}
+.toggle.on .dot { display: block; }
+
+/* 00 시작 · 화면 가운데(960, 540) 기준 */
+#hero { position: absolute; left: 50%; top: 50%; transition: opacity 0.6s, visibility 0.6s; }
+#hero > * { position: absolute; left: 0; transform: translateX(-50%); }
+.started #hero { opacity: 0; visibility: hidden; }
+
+#hero h1 { top: calc(-206 * var(--u)); }
+.logo { display: block; width: calc(823.55 * var(--u)); height: calc(150 * var(--u)); }
+
+/* 글자 빛 · 두 겹. 빛 자리와 반경(--x1 … --r2)은 js/textlight.js가 매 프레임 넣는다 */
+.lit .off { opacity: var(--flick, 1); }
+.lit .on {
+  position: absolute; left: 0; top: 0;
+  --light1: radial-gradient(circle var(--r1, 0px) at var(--x1, 0px) var(--y1, 0px), #000 25%, transparent 100%);   /* 마우스 빛 */
+  --light2: radial-gradient(circle var(--r2, 0px) at var(--x2, 0px) var(--y2, 0px), #000 25%, transparent 100%);   /* 훑고 지나가는 빛 */
+  --light3: radial-gradient(circle var(--r3, 0px) at var(--x3, 0px) var(--y3, 0px), #000 50%, transparent 100%);   /* 장면 빛(창 불빛) */
+  --light4: linear-gradient(90deg, #000 calc(var(--fill, 0%) - 3%), transparent var(--fill, 0%));                   /* 왼쪽부터 채움(04 · 감은 만큼). --fill은 js/scene04.js가 넣는다 */
+  -webkit-mask-image: var(--light1), var(--light2), var(--light3), var(--light4);
+          mask-image: var(--light1), var(--light2), var(--light3), var(--light4);
+  -webkit-mask-repeat: no-repeat;
+          mask-repeat: no-repeat;
+}
+@media (prefers-reduced-motion: reduce) {   /* 움직임 줄이기 설정이면 전부 켜 둠 */
+  .lit .on { -webkit-mask-image: none; mask-image: none; }
+}
+
+.btn {
+  top: calc(50 * var(--u));
+  width: calc(300 * var(--u)); height: calc(60 * var(--u));
+  display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--u));
+  border: 1px solid var(--paper);
+  font-size: calc(14 * var(--u));
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.btn:hover { background: var(--paper); color: var(--ink); }
+.btn:active { background: var(--red); border-color: var(--red); color: var(--paper); }
+.icon-play {
+  width: calc(10 * var(--u)); height: calc(12 * var(--u));
+  background: currentColor;
+  -webkit-mask: url("../assets/img/play.svg") center / 100% 100% no-repeat;
+          mask: url("../assets/img/play.svg") center / 100% 100% no-repeat;
+}
+
+.hint { top: calc(136 * var(--u)); white-space: pre; color: rgba(var(--paper-rgb), 0.6); }
+
+/* 장면 글: 작은 번호 + 화면 제목(Syne ExtraBold 72 · 줄 간격 88% · 자간 -1%) */
+.scene-text { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; }
+.scene-text.show { opacity: 1; visibility: visible; }
+.scene-text .no {
+  position: absolute; left: calc(66 * var(--u)); top: calc(140 * var(--u));
+  font-size: calc(14 * var(--u)); color: rgba(var(--paper-rgb), 0.6);
+}
+.title {
+  position: absolute; left: calc(60 * var(--u)); top: calc(174 * var(--u));
+  font: 800 calc(71 * var(--u)) / 0.88 "Syne", sans-serif;
+  letter-spacing: -0.01em; white-space: nowrap;
+}
+.scene-text .sub {   /* 제목 아래 한 줄 */
+  position: absolute; left: calc(66 * var(--u)); top: calc(258 * var(--u));
+  font-size: calc(14 * var(--u)); color: rgba(var(--paper-rgb), 0.6); white-space: pre; transition: opacity 0.4s;
+}
+#s04.show { transition-delay: 0.3s; }   /* 같은 자리의 HELLO?가 사라진 뒤에 뜬다 */
+.title .off { display: block; color: transparent; -webkit-text-stroke: 1px var(--paper); }   /* 꺼진 겹: 1px 선만 */
+.title .on { color: var(--paper); }                                                          /* 켜진 겹: 종이색 채움 */
+
+/* 02 거실 · 왼쪽 글: 작은 번호 · 큰 글자 · 설명 두 줄 · 선 · 자료 줄 */
+.panel {
+  position: absolute; left: calc(120 * var(--u)); top: calc(430 * var(--u));
+  opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0.5s;
+}
+.panel.show { opacity: 1; visibility: visible; }
+.panel .tag { font-size: calc(14 * var(--u)); color: rgba(var(--paper-rgb), 0.6); white-space: pre; }
+.panel .title { position: relative; left: calc(-3 * var(--u)); top: 0; margin-top: calc(24 * var(--u)); }
+.panel .desc {
+  margin-top: calc(28 * var(--u));
+  font: 400 calc(26 * var(--u)) / 1.5 "Orbit", sans-serif; letter-spacing: 0; text-transform: none;
+}
+.panel .ln { display: block; white-space: pre; }
+.panel .rule { display: block; width: calc(440 * var(--u)); height: 1px; margin-top: calc(26 * var(--u)); background: rgba(var(--paper-rgb), 0.3); }
+.panel .facts { margin-top: calc(18 * var(--u)); list-style: none; font-size: calc(13 * var(--u)); line-height: calc(28 * var(--u)); }
+/* 글자 빛 · 작은 글과 한글: 꺼지면 종이색 20%, 물체가 멈추면 큰 글자에 이어 줄 단위로 켜짐 */
+.panel .ln { color: rgba(var(--paper-rgb), 0.2); transition: color 0.4s; }
+.panel.lit-on .desc .ln { color: var(--paper); }
+.panel.lit-on .facts .ln { color: rgba(var(--paper-rgb), 0.6); }
+.panel.lit-on .ln { transition-delay: 0.45s; }
+.panel.lit-on .ln:nth-child(2) { transition-delay: 0.57s; }
+.panel.lit-on .facts .ln { transition-delay: 0.69s; }
+.panel.lit-on .facts .ln:nth-child(2) { transition-delay: 0.81s; }
+.panel.lit-on .facts .ln:nth-child(3) { transition-delay: 0.93s; }
+@media (prefers-reduced-motion: reduce) {
+  .panel .desc .ln { color: var(--paper); }
+  .panel .facts .ln { color: rgba(var(--paper-rgb), 0.6); }
+}
+
+/* NAME: 글자가 흩어졌다 모임 */
+.scatter .ch { display: inline-block; font-style: normal; transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.25, 1) var(--d); }
+.panel:not(.show) .scatter .ch { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); }
+@media (prefers-reduced-motion: reduce) { .panel .scatter .ch { transform: none; } }
+
+/* 물체에 붙는 이름표: 십자 표시 + 1px 선 + 작은 글자 */
+#s02 { visibility: hidden; }
+#s02.on { visibility: visible; }
+.pin { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity 0.4s; white-space: pre; }
+.pin.show { opacity: 1; }
+.pin .mark, .pin .mark::after { position: absolute; left: calc(-6 * var(--u)); top: 0; width: calc(13 * var(--u)); height: 1px; background: var(--paper); }
+.pin .mark::after { content: ""; left: 0; transform: rotate(90deg); }
+.pin .lead { position: absolute; left: 0; top: 0; height: 1px; background: rgba(var(--paper-rgb), 0.45); transform-origin: 0 50%; }
+.pin span { position: absolute; left: 0; top: 0; padding: 0 calc(10 * var(--u)); }
+
+/* 05 애니메이션 · 재생 게이지(피그마 화면 05의 자리: 글 160 · 236, 선 490 – 1660, 높이 890). 밝은 장면에서도 읽히게 아래를 어둡게 깐다 */
+#s05 { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; }
+#s05.show { opacity: 1; visibility: visible; }
+#s05 .shade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: calc(260 * var(--u));
+  background: linear-gradient(rgba(11, 11, 11, 0), rgba(11, 11, 11, 0.75));
+}
+#s05 .state, #s05 .time {
+  position: absolute; bottom: calc(190 * var(--u)); transform: translateY(50%);
+  font-size: calc(13 * var(--u)); white-space: pre;
+}
+#s05 .state { left: calc(160 * var(--u)); display: flex; align-items: center; gap: calc(8 * var(--u)); transition: opacity 0.15s; }   /* 누르면 멈춤 · 재생 */
+#s05 .state:hover { opacity: 0.6; }
+#s05 .state i {   /* 재생 중: 세모 */
+  width: calc(8 * var(--u)); height: calc(10 * var(--u)); background: currentColor;
+  -webkit-mask: url("../assets/img/play.svg") center / 100% 100% no-repeat;
+          mask: url("../assets/img/play.svg") center / 100% 100% no-repeat;
+}
+#s05.paused .state i {   /* 멈춤: 막대 둘 */
+  -webkit-mask: none; mask: none; background: none;
+  border-left: calc(3 * var(--u)) solid currentColor; border-right: calc(3 * var(--u)) solid currentColor;
+}
+#s05 .time { left: calc(252 * var(--u)); color: rgba(var(--paper-rgb), 0.4); }
+#s05 .time b { font-weight: 400; color: var(--paper); }
+#s05 .bar {
+  position: absolute; left: calc(506 * var(--u)); right: calc(500 * var(--u)); bottom: calc(190 * var(--u));
+  height: 1px; background: rgba(var(--paper-rgb), 0.2);
+  pointer-events: auto; cursor: pointer; touch-action: none;   /* 누르거나 끌어서 시간 옮기기 */
+}
+#s05 .bar::before { content: ""; position: absolute; left: 0; right: 0; top: calc(-14 * var(--u)); bottom: calc(-14 * var(--u)); }   /* 잡기 쉽게 위아래로 넓힌 자리 */
+#s05 .bar i { position: absolute; inset: 0; background: var(--paper); transform-origin: 0 50%; transform: scaleX(0); }
+/* 소리 크기 · 게이지 오른쪽(1480 – 1760): VOL + 1px 선과 점 + 숫자. 선의 채운 길이(--v 0 – 1)는 js/scene05.js가 넣는다 */
+#s05 .vol {
+  position: absolute; right: calc(160 * var(--u)); bottom: calc(190 * var(--u)); transform: translateY(50%);
+  display: flex; align-items: center; gap: calc(16 * var(--u));
+  font-size: calc(13 * var(--u)); pointer-events: auto;
+}
+#s05 .vol span { color: rgba(var(--paper-rgb), 0.6); }
+#s05 .vol b { font-weight: 400; width: 3ch; text-align: right; }
+#vol {
+  -webkit-appearance: none; appearance: none; margin: 0; background: none; cursor: pointer;
+  width: calc(170 * var(--u)); height: calc(28 * var(--u));
+  --track: linear-gradient(90deg, var(--paper) calc(4 * var(--u) + (100% - 8 * var(--u)) * var(--v, 0.8)), rgba(var(--paper-rgb), 0.2) 0);
+}
+#vol::-webkit-slider-runnable-track { height: 1px; background: var(--track); }
+#vol::-webkit-slider-thumb {
+  -webkit-appearance: none; width: calc(8 * var(--u)); height: calc(8 * var(--u)); margin-top: calc(-4 * var(--u) + 0.5px);
+  border-radius: 50%; background: var(--paper);
+}
+#vol::-moz-range-track { height: 1px; background: var(--track); }
+#vol::-moz-range-thumb { width: calc(8 * var(--u)); height: calc(8 * var(--u)); border: 0; border-radius: 50%; background: var(--paper); }
+#vol:focus-visible { outline: 1px solid rgba(var(--paper-rgb), 0.5); outline-offset: calc(4 * var(--u)); }
+
+/* 06 게임 · 제목과 표지 한 장이 화면 가운데(11-29). 제목 자리, 표지 아래 이름 · FLIP, 양옆 ‹ ›의 자리는 js/scene06.js가 넣는다 */
+#s06 { position: absolute; inset: 0; visibility: hidden; }
+#s06.show { visibility: visible; }
+#s06 .head { position: absolute; left: 0; top: 0; text-align: center; opacity: 0; transition: opacity 0.6s; }
+#s06 .head.show { opacity: 1; }
+#s06 .head::before {   /* 제목 뒤를 옅게 어둡게: 흐린 방의 밝은 불빛 위에서도 글자가 읽히게 */
+  content: ""; position: absolute; left: calc(-220 * var(--u)); right: calc(-220 * var(--u)); top: calc(-70 * var(--u)); bottom: calc(-50 * var(--u)); z-index: -1;
+  background: radial-gradient(ellipse closest-side, rgba(8, 8, 10, 0.62), rgba(8, 8, 10, 0.4) 55%, rgba(8, 8, 10, 0));
+}
+#s06 .no { font-size: calc(14 * var(--u)); color: rgba(var(--paper-rgb), 0.6); }
+#s06 .title { position: relative; left: 0; top: 0; display: inline-block; margin-top: calc(14 * var(--u)); }
+#s06 .sub { margin-top: calc(22 * var(--u)); font-size: calc(13 * var(--u)); color: rgba(var(--paper-rgb), 0.6); white-space: pre; }
+#s06 .name, #s06 .arrow, #s06 .flip, #s06 .skip { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; white-space: pre; }
+#s06 .name.show, #s06 .arrow.show, #s06 .flip.show, #s06 .skip.show { opacity: 1; visibility: visible; }
+#s06 .name { font-size: calc(14 * var(--u)); }
+#s06 .name b { font-weight: 400; color: rgba(var(--paper-rgb), 0.6); margin-right: calc(28 * var(--u)); }
+#s06 .arrow { font-size: calc(48 * var(--u)); line-height: 1; padding: calc(10 * var(--u)); color: rgba(var(--paper-rgb), 0.7); }
+#s06 .arrow.show:hover, #s06 .flip.show:hover { color: var(--paper); opacity: 1; }
+#s06 .flip { font-size: calc(14 * var(--u)); padding: 0 0 calc(5 * var(--u)); border-bottom: 1px solid rgba(var(--paper-rgb), 0.5); color: rgba(var(--paper-rgb), 0.8); }
+#s06 .skip { left: 50%; top: auto; bottom: calc(122 * var(--u)); transform: translateX(-50%); font-size: calc(12 * var(--u)); color: var(--paper); }
+#s06 .skip.show { opacity: 0.45; }
+#s06 .skip.show:hover { opacity: 1; }
+
+/* 06 게임 화면 · 화면 전체. 게임을 하는 동안 사이트 글자는 숨긴다 */
+#game { position: fixed; inset: 0; background: #000; opacity: 0; visibility: hidden; transition: opacity 0.5s 0.45s, visibility 0.5s 0.45s; }   /* 닫을 때는 잠깐 검게 있다가 걷힌다: 그사이 뒤 화면이 표지 고르는 자리로 돌아감 */
+#game.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+#game iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+#game .exit {
+  position: absolute; right: calc(24 * var(--u)); bottom: calc(20 * var(--u));
+  padding: calc(9 * var(--u)) calc(14 * var(--u)); font-size: calc(12 * var(--u)); white-space: pre;
+  color: rgba(var(--paper-rgb), 0.75); background: rgba(10, 10, 11, 0.6); border: 1px solid rgba(var(--paper-rgb), 0.25);
+  transition: color 0.15s, border-color 0.15s;
+}
+#game .exit:hover { color: var(--paper); border-color: var(--paper); }
+#ui { transition: opacity 0.4s; }
+.gaming #ui, .gaming #hud { opacity: 0; }
+
+/* 거울 창 · 오른쪽 아래 256 × 160. 자리와 크기는 js/hud.js가 옮긴다(CRT 화면에서 빠져나오는 움직임) */
+#mirror {
+  position: absolute; right: calc(64 * var(--u)); bottom: calc(120 * var(--u));
+  width: calc(256 * var(--u)); height: calc(160 * var(--u));
+  background: rgba(10, 10, 11, 0.6); border: 1px solid rgba(var(--paper-rgb), 0.2);
+  overflow: hidden; opacity: 0; visibility: hidden;
+}
+#mirror.on { visibility: visible; }
+#mirror canvas { display: block; width: 100%; height: 100%; }
+#mirror span { position: absolute; left: calc(11 * var(--u)); top: calc(10 * var(--u)); font-size: calc(11 * var(--u)); color: rgba(var(--paper-rgb), 0.6); }
+
+/* 장면 진행 · 1px 선 한 줄 + 작은 숫자 */
+.progress { position: absolute; left: calc(64 * var(--u)); right: calc(64 * var(--u)); bottom: calc(60 * var(--u) - 1px); }
+#scene-no { position: absolute; left: 0; bottom: calc(15 * var(--u)); }
+.progress .line { position: relative; height: 1px; background: rgba(var(--paper-rgb), 0.22); }
+.progress .tick {
+  position: absolute; top: calc(-4 * var(--u)); width: 1px; height: calc(9 * var(--u));
+  background: rgba(var(--paper-rgb), 0.25);
+}
+.progress .fill { position: absolute; left: 0; top: 0; height: 1px; width: 0; background: var(--paper); }
+.progress .dot {
+  position: absolute; left: 0; top: 50%; width: calc(8 * var(--u)); height: calc(8 * var(--u));
+  margin: calc(-4 * var(--u)) 0 0 calc(-4 * var(--u));
+  border-radius: 50%; background: var(--red); opacity: 0; transition: opacity 0.4s;
+}
+.started .progress .dot { opacity: 1; }
