@@ -199,13 +199,14 @@ export function createStage(canvas) {
 
     let want = -1, busy = false, at = 0, loaded = false;
     const seek = () => {
-      if (busy || want < 0) return;
+      if (busy || want < 0 || el.readyState < 1) return;   // 아직 읽지 않은 영상(lazy)은 읽힌 뒤에 그 장으로 간다
       const t = (want + 0.5) / FPS;
       if (Math.abs(el.currentTime - t) < 0.4 / FPS) return;
       busy = true;
       el.currentTime = t;
     };
     el.addEventListener('seeked', () => { at = Math.round(el.currentTime * FPS - 0.5); busy = false; seek(); });   // 끝나면 그사이 바뀐 목표로 다시
+    el.addEventListener('loadedmetadata', seek);
     return {
       el, texture,
       get ready() { if (!loaded) loaded = el.readyState >= 2; return loaded; },   // 한 번 그림이 올라온 뒤로는 계속 준비된 것으로 본다(자리를 옮겨 찾는 동안에도 직전 장면이 걸려 있음)

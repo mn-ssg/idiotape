@@ -13,6 +13,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { glb } from './loaders.js';
 import { cue, roomTone } from './audio.js';
 
+const LOAD_AT = 0.12;              // 01 창문 앞(12%)에 오면 이 장면의 재료를 읽기 시작
 const BROKEN = 0.2798;             // 상패가 다 흩어진 자리: 여기서 검게 꺼지기 시작
 const DARK = 0.4;                  // 검게 꺼지는 시간(초)
 const VEIL = 0.25;                 // 문 영상이 이어받은 뒤 검정이 걷히는 시간(초)
@@ -64,9 +65,12 @@ const SCREEN_GLSL = /* glsl */`
 `;
 
 export function createScene03(stage, textLight, scroll, hand, hud) {
-  const v23 = stage.video('assets/video/V23.mp4');                     // 문 열림 · 30장
-  const v03a = stage.video('assets/video/V03a.mp4');                   // 방 들어오기 · 61장
-  const v03b = stage.video('assets/video/V03b.mp4', { loop: true });   // 책상 앞 · 반복 4초
+  // 이 장면의 재료(영상 · 모델 · 빛 지도)는 01 창문 앞에 오면 읽기 시작한다(처음부터 다 받으면 앞 장면이 늦게 뜸). begin()을 부르면 go가 풀려 읽는다
+  let begin = null;
+  const go = new Promise((ok) => { begin = ok; });
+  const v23 = stage.video('assets/video/V23.mp4', { lazy: true });                     // 문 열림 · 30장
+  const v03a = stage.video('assets/video/V03a.mp4', { lazy: true });                   // 방 들어오기 · 61장
+  const v03b = stage.video('assets/video/V03b.mp4', { loop: true, lazy: true });       // 책상 앞 · 반복 4초
   const text = document.querySelector('#s03'), title = text.querySelector('.title'), sub = text.querySelector('.sub');
   const brake = scroll.brake(STOP[0], STOP[1]);
   // 04와 주고받는 것. desk: 책상 앞에 있음(04가 시작해도 됨) · focus: 04가 넣는 값, 방이 흐린 04 화면으로 넘어간 정도 0 – 1
@@ -87,7 +91,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   const layer = stage.layer(scene, camera);
   stage.renderer.localClippingEnabled = true;
   // 빛: CRT 자리에서 본 방 전체(블렌더에서 뽑은 방 빛 지도). 그림 가운데가 책상 쪽(-Z)이 되게 돌린다
-  new HDRLoader().load('assets/img/M6_room.hdr', (map) => {
+  go.then(() => new HDRLoader().loadAsync('assets/img/M6_room.hdr')).then((map) => {
     map.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = map;
   });
@@ -96,7 +100,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
 
   // 카메라 길: 문 앞(고정) · 걸어 들어가는 61장 · 책상 앞. 블렌더 카메라를 그대로 옮긴 표
   let path = null;
-  fetch('assets/data/CAM_V03.json').then((r) => r.json()).then((json) => { path = json; });
+  go.then(() => fetch('assets/data/CAM_V03.json')).then((r) => r.json()).then((json) => { path = json; });
 
   const hold = new THREE.Group(), turn = new THREE.Group();   // hold: 자리 + 마우스 기울임 · turn: 향한 쪽
   const pivot = new THREE.Vector3(), at = new THREE.Vector3(...CRT_AT);
@@ -108,7 +112,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   webcam.colorSpace = THREE.SRGBColorSpace; webcam.flipY = false;
   let crt = null, tube = null, solid = 1;
   const skins = [];                                            // CRT 재질들(04로 넘어갈 때 녹여 없앤다)
-  glb(stage.renderer).loadAsync('assets/models/M6.glb').then(({ scene: root }) => {
+  go.then(() => glb(stage.renderer).loadAsync('assets/models/M6.glb')).then(({ scene: root }) => {
     // 기울이는 축은 CRT 한가운데(화면 높이, 몸체 깊이의 가운데)
     tube = root.getObjectByName('screen');
     const body = new THREE.Box3().setFromObject(root.getObjectByName('body')), screen = new THREE.Box3().setFromObject(tube);
@@ -222,6 +226,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   }
 
   function update(p, dt, time) {
+    if (begin && p >= LOAD_AT) { begin(); begin = null; v23.load(); v03a.load(); v03b.load(); }
     // 깨운 뒤 멈춤 자리 위(브레이크가 잡기 시작하는 32.2% 앞)로 되돌아가면 처음으로: CRT가 꺼져 제자리로 돌아가고, 다시 내려오면 또 34%에서 멈춰 손바닥을 비춘다
     if (lit && p < STOP[0]) { lit = false; brake.open = false; }
     // ── 02 끝: 검게 꺼짐. 되돌아올 때는 문이 다 닫힌 뒤에 다시 밝아진다 ──

@@ -14,6 +14,7 @@ import { cue, song, songVolume } from './audio.js';
 
 export const TAKE = 0.46;          // 여기부터 배경은 전환 영상 V05a(첫 장 = 04 끝 화면). 04의 3D 카세트는 여기서 영상 속 카세트로 바뀐다
 export const HAND = 0.458;         // 여기부터 46%까지 04의 불 켜진 방이 V05a 첫 장으로 섞인다
+const LOAD_AT = 0.3;               // 03 방 안(30%)에 오면 전환 영상을 읽기 시작
 const FROM = 0.43;                 // 04 멈춤 자리: 다 감고 불이 들어오면 여기서 떠난다
 const ZONE = 0.445;                // 여기부터는 05 구간: 손을 떼고 있으면 알아서 이어 간다
 const PLAY = [0.48, 0.64];         // 애니메이션 구간(안에서는 영상 자리가 스크롤 자리를 정한다)
@@ -79,7 +80,7 @@ const LIGHT_FRAG = /* glsl */`
 
 // room: 03 · 04와 주고받는 것(js/scene03.js). 받는 것: room.desk · room.lit(04 불 켜진 방 영상) · room.wound(다 감음) · room.ready(04가 끝나 떠나도 됨). 넣는 것: room.leave · room.gone · room.white
 export function createScene05(stage, scroll, room) {
-  const v05a = stage.video('assets/video/V05a.mp4');                                 // 전환 영상(스크롤로 돌림)
+  const v05a = stage.video('assets/video/V05a.mp4', { lazy: true });                 // 전환 영상(스크롤로 돌림). 03에 오면 읽기 시작
   const v05b = stage.video('assets/video/V05b.mp4', { sound: true, lazy: true });    // 애니메이션(제 속도로 재생 · 곡이 들어 있음). 책상 앞에 오면 읽기 시작
   const el = v05b.el;
   room.film = v05b;                                                                  // 06이 이 영상의 끝 장면에서 이어받는다
@@ -125,6 +126,7 @@ export function createScene05(stage, scroll, room) {
 
   function update(p, dt, time) {
     const dur = el.duration || LENGTH, span = PLAY[1] - PLAY[0];
+    if (p >= LOAD_AT) v05a.load();
     if (room.desk) v05b.load();
     room.leave = room.desk ? smooth(ZONE, HAND, p) : 0;
     room.gone = room.desk && p >= TAKE;

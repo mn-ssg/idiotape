@@ -12,6 +12,7 @@ import { glb } from './loaders.js';
 import { cue, rewind } from './audio.js';
 import { TAKE, HAND } from './scene05.js';   // 05 전환 영상이 이어받는 자리(46%) · 그 앞에서 배경이 섞이기 시작하는 자리
 
+const LOAD_AT = 0.24;              // 02 끝 무렵(24%)에 오면 이 장면의 재료를 읽기 시작
 const FLY = [0.362, 0.42];         // 카세트가 책상에서 떠올라 눈앞에 멈출 때까지
 const FOCUS = [0.364, 0.408];      // 방이 03 화면(선명)에서 04 화면(흐림)으로 넘어가는 구간
 const STOP = [0.402, 0.43];        // 40.2%까지 스크롤하면 43%로 알아서 가서 멈춤(원을 다 그리면 풀림)
@@ -54,8 +55,11 @@ const lightAt = (t) => {
 // room: 03 · 05와 주고받는 것(js/scene03.js). room.video = 책상 앞 영상 · room.desk = 책상 앞에 있음 · room.focus = 여기서 넣는 값
 // 05에 넘기는 것: room.lit = 불 켜진 흐린 방 영상(05 전환 영상이 여기서 이어받음) · room.wound = 다 감음 · room.ready = 다 감고 불이 들어온 뒤 머무는 시간까지 지남(05가 스크롤을 끌고 가도 됨)
 export function createScene04(stage, textLight, scroll, hand, hud, room) {
-  const v04a = stage.video('assets/video/V04a.mp4', { loop: true });   // 흐린 방 · 불 꺼짐 · 반복 4초
-  const v04b = stage.video('assets/video/V04b.mp4', { loop: true });   // 흐린 방 · 불 켜짐 · 반복 4초
+  // 이 장면의 재료(영상 · 모델 · 빛 지도)는 02 끝 무렵에 오면 읽기 시작한다(처음부터 다 받으면 앞 장면이 늦게 뜸). begin()을 부르면 go가 풀려 읽는다
+  let begin = null;
+  const go = new Promise((ok) => { begin = ok; });
+  const v04a = stage.video('assets/video/V04a.mp4', { loop: true, lazy: true });   // 흐린 방 · 불 꺼짐 · 반복 4초
+  const v04b = stage.video('assets/video/V04b.mp4', { loop: true, lazy: true });   // 흐린 방 · 불 켜짐 · 반복 4초
   const patch = stage.image('assets/img/I04_desk.png', 1, 0.4);        // 카세트 없는 책상 조각: 3D 카세트가 떠오르면 03 영상 속 카세트를 가린다
   const text = document.querySelector('#s04'), title = text.querySelector('.title'), filled = title.querySelector('.on'), sub = text.querySelector('.sub');
   const brake = scroll.brake(STOP[0], STOP[1]);
@@ -71,7 +75,7 @@ export function createScene04(stage, textLight, scroll, hand, hud, room) {
   const env = { off: null, on: null };
   const pmrem = new THREE.PMREMGenerator(stage.renderer);
   for (const key of ['off', 'on']) {
-    new HDRLoader().load(`assets/img/M3_room_${key}.hdr`, (map) => {
+    go.then(() => new HDRLoader().loadAsync(`assets/img/M3_room_${key}.hdr`)).then((map) => {
       map.mapping = THREE.EquirectangularReflectionMapping;
       env[key] = pmrem.fromEquirectangular(map).texture;
       map.dispose();
@@ -85,7 +89,7 @@ export function createScene04(stage, textLight, scroll, hand, hud, room) {
   lamp.position.set(-0.4, 1, 0.5);
   scene.add(lamp);
   let tape = null, reels = [];
-  glb(stage.renderer).loadAsync('assets/models/M3.glb').then(({ scene: root }) => {
+  go.then(() => glb(stage.renderer).loadAsync('assets/models/M3.glb')).then(({ scene: root }) => {
     root.traverse((o) => {
       if (!o.isMesh) return;
       for (const v of Object.values(o.material)) if (v && v.isTexture) stage.renderer.initTexture(v);
@@ -134,6 +138,7 @@ export function createScene04(stage, textLight, scroll, hand, hud, room) {
   let still05 = 1;                                             // 05 전환 영상 첫 장과 자리가 맞게, 떠나기 전에 흔들림을 줄인 정도 1 – 0
 
   function update(p, dt, time) {
+    if (begin && p >= LOAD_AT) { begin(); begin = null; v04a.load(); v04b.load(); }
     const t = room.desk ? clamp((p - FLY[0]) / (FLY[1] - FLY[0])) : 0;
     const focus = room.desk ? smooth(FOCUS[0], FOCUS[1], p) : 0;
     room.focus = focus;

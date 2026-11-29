@@ -17,6 +17,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { glb } from './loaders.js';
 import { cue, roomTone } from './audio.js';
 
+const LOAD_AT = 0.4;               // 04 카세트 앞(40%)에 오면 이 장면의 재료를 읽기 시작
 const IN = 0.64;                   // 05 애니메이션 끝. 여기부터 배경은 06
 const BACK = [0.64, 0.66];         // 전환 영상 V06a(60장)
 const HANDOFF = 0.0016;            // 애니메이션 끝 장면 → V06a 첫 장(흰 화면)으로 섞이는 구간(영상 5장 길이. V06a는 여섯째 장까지 흰 화면)
@@ -76,9 +77,12 @@ const mod = (v, n) => ((v % n) + n) % n;
 
 // room: 03 – 05와 주고받는 것(js/scene03.js). 받는 것: room.desk · room.film(05 애니메이션 영상). 넣는 것: room.hands(손을 다시 받음) · room.mirror(거울 창) · room.white(05에서 넘겨받아 0으로)
 export function createScene06(stage, textLight, scroll, hand, hud, room) {
-  const v06a = stage.video('assets/video/V06a.mp4');                     // 빛 화면에서 물러나기(스크롤로 돌림)
-  const v06b = stage.video('assets/video/V06b.mp4', { loop: true });     // TV 정면 · 반복 4초
-  const v06c = stage.video('assets/video/V06c.mp4');                     // 슬롯 → TV 화면(스크롤로 돌림)
+  // 이 장면의 재료(영상 · 모델 · 빛 지도)는 04 카세트 앞에 오면 읽기 시작한다(처음부터 다 받으면 앞 장면이 늦게 뜸). begin()을 부르면 go가 풀려 읽는다
+  let begin = null;
+  const go = new Promise((ok) => { begin = ok; });
+  const v06a = stage.video('assets/video/V06a.mp4', { lazy: true });                 // 빛 화면에서 물러나기(스크롤로 돌림)
+  const v06b = stage.video('assets/video/V06b.mp4', { loop: true, lazy: true });     // TV 정면 · 반복 4초
+  const v06c = stage.video('assets/video/V06c.mp4', { lazy: true });                 // 슬롯 → TV 화면(스크롤로 돌림)
   const box = document.querySelector('#s06'), head = box.querySelector('.head'), title = box.querySelector('.title'), sub = box.querySelector('.sub');
   const nameEl = box.querySelector('.name'), nameNo = nameEl.querySelector('b'), nameText = nameEl.querySelector('span');
   const prevBtn = box.querySelector('.prev'), nextBtn = box.querySelector('.next'), flipBtn = box.querySelector('.flip'), skipBtn = box.querySelector('.skip');
@@ -86,14 +90,14 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
   const brake = scroll.brake(STOP[0], STOP[1]);
 
   let data = null;
-  fetch('assets/data/DT_V06.json').then((r) => r.json()).then((d) => { data = d; build(); });
+  go.then(() => fetch('assets/data/DT_V06.json')).then((r) => r.json()).then((d) => { data = d; build(); });
 
   // ── 실시간 3D: 케이스 셋 · 카트리지 · 게임기 앞면 가림 판 · TV 화면 판 ──
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, VIDEO_ASPECT, 0.02, 20);
   const layer = stage.layer(scene, camera);
   let env = false;
-  new HDRLoader().load('assets/img/M7_room.hdr', (map) => {              // 가운데 표지 자리에서 본 방
+  go.then(() => new HDRLoader().loadAsync('assets/img/M7_room.hdr')).then((map) => {   // 가운데 표지 자리에서 본 방
     map.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = new THREE.PMREMGenerator(stage.renderer).fromEquirectangular(map).texture;
     map.dispose();
@@ -111,7 +115,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     if (skins) skins.push(o.material);
     for (const v of Object.values(o.material)) if (v && v.isTexture) stage.renderer.initTexture(v);
   });
-  glb(stage.renderer).loadAsync('assets/models/M7.glb').then(({ scene: root }) => {
+  go.then(() => glb(stage.renderer).loadAsync('assets/models/M7.glb')).then(({ scene: root }) => {
     for (const g of GAMES) {
       const c = root.getObjectByName(`case_${g.id}`), skins = [];
       prep(c, skins);
@@ -120,7 +124,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     for (const c of cases) scene.add(c.root);
     build();
   });
-  glb(stage.renderer).loadAsync('assets/models/M8.glb').then(({ scene: root }) => {
+  go.then(() => glb(stage.renderer).loadAsync('assets/models/M8.glb')).then(({ scene: root }) => {
     prep(root);
     chip = root; chip.visible = false;
     labels = GAMES.map((g) => root.getObjectByName(`label_${g.id}`));
@@ -132,7 +136,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
   const boot = document.createElement('canvas'); boot.width = 1210; boot.height = 800;
   const bg = boot.getContext('2d'), bootTex = new THREE.CanvasTexture(boot);
   bootTex.colorSpace = THREE.SRGBColorSpace;
-  const logos = GAMES.map((g) => { const img = new Image(); img.src = `assets/img/I06_logo_${g.id}.png`; img.onload = () => { drawn = ''; }; return img; });
+  const logos = GAMES.map((g) => { const img = new Image(); img.onload = () => { drawn = ''; }; go.then(() => { img.src = `assets/img/I06_logo_${g.id}.png`; }); return img; });
   let drawn = '';
   function drawBoot(i, amount) {
     const key = `${i}:${Math.round(amount * 100)}:${amount >= 1}`;
@@ -340,6 +344,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     }
   }
   function update(p, dt, time) {
+    if (begin && p >= LOAD_AT) { begin(); begin = null; v06a.load(); v06b.load(); v06c.load(); }
     clock = time;
     const target = scroll.target, here = room.desk && p >= IN - 0.0005;
     if (!room.desk) { auto = false; if (gaming) closeGame(); }
