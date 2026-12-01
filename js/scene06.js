@@ -221,6 +221,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
   let dwell = 0, aimShow = 0, pointFor = 0;                    // 검지를 댄 정도 0 – 1 · 조준 표시가 나타난 정도 · 검지만 편 손을 한 시간
   let pick = -1, lid = 0, out = 0, launched = false;           // 고른 게임(GAMES 번호, 없으면 −1) · 뚜껑이 열린 정도 · 카트리지가 나온 정도 · 슬롯으로 떠남
   let gaming = false, played = false;                          // 게임이 열려 있음 · 이번에 고른 게임을 이미 열었음
+  const done = [false, false, false];                          // 해 본 게임(06 → 07 결과 화면에 쓴다)
   let back = false, backWait = 0, homing = false;              // 게임을 닫고 슬롯에서 케이스로 돌아가는 중 · 떠나기 전 기다림 · 케이스 앞에 와서 받침에 들어가는 중
   let settle = 0, lastA = -1, lastC = -1, lastP = -1, looping = false, came = false;   // 멈춘 자리에 머문 시간 · 직전 장(효과음) · V06b가 걸려 있음 · 케이스가 들어오는 소리를 냄
   let swipeAt = -9, swipeDir = 1, swipeSeed = 0, cool = 0;     // 마지막으로 넘긴 때 · 방향 · 글리치 무늬 · 다음 손동작까지 쉬는 시간
@@ -281,6 +282,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
   function openGame() {
     if (gaming || pick < 0) return;
     gaming = played = true;
+    done[pick] = true;
     readyGame();
     const focus = () => { try { frame.contentWindow.focus(); } catch (e) { /* 다른 문서면 그대로 둔다 */ } frame.focus(); };
     frame.onload = focus; focus();
@@ -369,6 +371,8 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
       if (launched && !played && pos >= LOAD[0] + 0.001) readyGame();                     // 로딩 막대가 차는 동안 게임을 읽어 둔다
       if (pos >= to) { auto = false; if (launched && !played) openGame(); }
     }
+    // 카트리지가 가는 동안 사람이 스크롤해 게임 자리를 지나쳤으면: 그 자리로 데려와 게임을 연다(고른 채로 06 → 07로 넘어가지 않게)
+    if (launched && !played && !gaming && !back && !homing && room.desk && target >= END - 0.00005) { scroll.drive(END); openGame(); }
 
     if (!here) {                                                                         // 아직 05(또는 그 앞)
       layer.on = false; usable = false;
@@ -393,10 +397,10 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
       v06b.play();
       stage.show(v06b, stage.showing === v06c ? 0.15 : 0);
     } else {
-      stage.show(v06c, stage.showing === v06b ? 0.12 : 0);
+      if (!room.away) stage.show(v06c, stage.showing === v06b ? 0.12 : 0);        // 76%부터는 06 → 07(js/scene67.js)이 배경을 건다
       v06b.pause(); looping = false;
     }
-    const shownA = stage1 ? v06a.at : FRAMES - 1, shownC = stage3 && stage.showing === v06c ? v06c.at : 0;
+    const shownA = stage1 ? v06a.at : FRAMES - 1, shownC = room.away ? FRAMES - 1 : stage3 && stage.showing === v06c ? v06c.at : 0;
     stage.shade = 1 - clamp((p - IN) / HANDOFF);                                         // 05의 가장자리 어둡게를 걷어 낸다
     stage.glow = smooth(24, 40, shownA);                                                  // 빛 화면이 꺼진 뒤에 블룸을 다시 켠다
     room.white = gaming ? 1 : 1 - smooth(3, 16, shownA);                                  // 흰빛이 빠지며 방 기계음이 돌아온다(게임 중에는 쉼)
@@ -492,7 +496,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     if (launched && !auto && !gaming && !back && !homing && target < STOP[1] - 0.0005) unpick();   // 떠났다가 멈춤 자리 위로 되돌아감
 
     // ── 3D ──
-    const show3d = ready3d && env && (up > 0 || pick >= 0);
+    const show3d = ready3d && env && (up > 0 || pick >= 0) && !room.away;
     layer.on = show3d;
     if (show3d) {
       const cam = stage3 ? track[Math.min(shownC, track.length - 1)] : camStop;
@@ -643,5 +647,5 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     room.mirror = smooth(RISE[0], RISE[1], p) * (1 - smooth(SLOT[0], SLOT[0] + 0.004, p)) * (gaming ? 0 : 1);
   }
 
-  return { update, get playing() { return gaming; } };
+  return { update, done, get playing() { return gaming; }, get busy() { return pick >= 0 || gaming || back || homing; } };
 }

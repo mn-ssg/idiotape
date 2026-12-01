@@ -21,6 +21,8 @@
 <canvas id="hud"></canvas>
 
 <div id="ui">
+  <!-- 07 도시에 불 · 도시가 밝아져도 구석의 글자가 읽히게 왼쪽 위 · 오른쪽 위 · 아래를 어둡게 까는 겹(js/scene07.js) -->
+  <i id="shade07"></i>
   <img class="logo-corner" src="assets/img/logo.svg" alt="IDIOTAPE">
 
   <div class="toggles">
@@ -125,6 +127,14 @@
     <button class="arrow next" type="button" aria-label="Next game">›</button>
     <button class="flip" type="button">FLIP</button>
     <button class="skip" type="button">SCROLL TO SKIP ↓</button>
+  </section>
+
+  <!-- 07 도시에 불 · 아파트 앞에 멈추면 손바닥으로 도시 위를 쓸어 불을 켠다. 제목은 손이 쓸고 간 글자가 켜진 채 남고(.kept · 글자는 js/scene07.js가 나눠 넣는다), 켠 만큼 CITY POWER가 찬다 -->
+  <section id="s07" class="scene-text">
+    <p class="no">07</p>
+    <h2 class="title lit"><span class="off">LIGHT IT UP</span><span class="on" aria-hidden="true">LIGHT IT UP</span><span class="kept" aria-hidden="true"></span></h2>
+    <p class="sub">SWIPE YOUR HAND</p>
+    <div class="power"><span>CITY POWER</span><div class="bar"><i></i></div><b>0%</b></div>
   </section>
 
   <!-- 거울 창: 웹캠 속 나와 손 뼈대. 03에서 CRT 화면 속 얼굴이 빠져나와 여기에 놓인다 -->

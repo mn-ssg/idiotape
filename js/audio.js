@@ -39,7 +39,11 @@ function space() {
 // 임시: 코드로 만든 소리. 녹음 파일이 생기면 이 함수만 바꾸면 된다.
 const NIGHT = 1;               // 전체 세기(1 = 아래 겹들의 세기 그대로). 더 작게 · 크게는 이 값만 바꾸면 된다
 const DRONE = 0.014;           // 드론이 가장 가까울 때 세기
-export function ambience(level) {
+const nightWant = [0, 0];       // 장면별로 바라는 세기: [00 – 01, 06 → 07 창밖]. 큰 쪽을 튼다
+export function ambience(level, who = 0) {
+  nightWant[who] = level;
+  level = Math.max(nightWant[0], nightWant[1]);
+  if (!night && level <= 0) return;
   if (!night) {
     const ac = audio(), rate = ac.sampleRate;
     night = ac.createGain();
@@ -556,6 +560,30 @@ export function cue(name) {
       swell(0, 0.75, 0.085, 240, 1300, 58);
       tone(0.72, 0.4, 0.2, 'sine', 120, 44, out);
       click(0.72, 0.03, 0.16, 900, 0.9, out);
+    },
+    // ── 06 → 07 넘어가기 ──
+    tvAway() {                                                                                     // 결과 화면이 작아지며 물러남: 뒤로 빠지는 공기 소리 + 브라운관 소리가 낮아지며 멀어짐
+      const out = wet(0.4);
+      hiss(0, 1.3, 0.085, 'bandpass', 1500, 320, 0.8);
+      tone(0, 1.1, 0.09, 'sine', 170, 62, out);
+      tone(0, 0.9, 0.003, 'sine', 11000, 6000);
+    },
+    // ── 07 도시에 불 ──
+    cityLamp() {                                                                                   // 건물 하나에 불이 들어옴: 멀리서 차단기가 탁 붙고 변압기가 낮게 웅 하다 잦아듦(건물마다 높이가 조금씩 다름)
+      const out = wet(0.5), f = 62 + Math.random() * 46;
+      click(0, 0.018, 0.2, 1300 + Math.random() * 900, 1.2, out);
+      tone(0, 0.16, 0.09, 'sine', f * 1.7, f * 0.85, out);
+      tone(0.02, 0.8, 0.016, 'sine', f * 2, f * 2, out);
+    },
+    cityOn() {                                                                                     // 도시 전체가 켜짐: 큰 차단기가 쿵 붙고, 전기가 차오르는 낮은 소리가 번져 나가다 잦아듦 + 멀리서 여기저기 불이 붙는 딸깍
+      const out = wet(0.55);
+      click(0, 0.03, 0.4, 800, 0.8, out);
+      tone(0, 0.5, 0.2, 'sine', 96, 40, out);
+      hiss(0.02, 2.4, 0.026, 'bandpass', 260, 1300, 0.7);
+      tone(0.05, 2.8, 0.028, 'sine', 60, 60, out);
+      tone(0.05, 2.3, 0.012, 'sine', 120, 120, out);
+      tone(0.05, 1.8, 0.007, 'sine', 240, 240, out);
+      for (let i = 0; i < 14; i++) click(0.12 + Math.random() * 1.2, 0.014, 0.04 + Math.random() * 0.05, 1300 + Math.random() * 1700, 1.4, out);
     },
     ding() {                                                                                       // 안내 손이 나타날 때 작은 "띵" 하나
       const out = wet(0.4);

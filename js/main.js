@@ -7,6 +7,8 @@ import { createScene03 } from './scene03.js';
 import { createScene04 } from './scene04.js';
 import { createScene05 } from './scene05.js';
 import { createScene06 } from './scene06.js';
+import { createScene67 } from './scene67.js';
+import { createScene07 } from './scene07.js';
 import { createHand } from './hand.js';
 import { createHud } from './hud.js';
 import { powerOn, setSound } from './audio.js';
@@ -27,6 +29,8 @@ const scene03 = createScene03(stage, textLight, scroll, hand, hud);
 const scene04 = createScene04(stage, textLight, scroll, hand, hud, scene03.room);
 const scene05 = createScene05(stage, scroll, scene03.room);
 const scene06 = createScene06(stage, textLight, scroll, hand, hud, scene03.room);
+const scene67 = createScene67(stage, scene03.room, scene06);
+const scene07 = createScene07(stage, textLight, scroll, hand, hud, scene03.room, scene67.out);
 
 // 마우스가 머무는 자리는 구름이 흩어졌다가 다시 찬다
 window.addEventListener('pointermove', (e) => { stage.pointer.set(e.clientX, e.clientY); stage.clear = 1; });
@@ -103,6 +107,8 @@ function frame(now) {
   scene04.update(p, dt, now / 1000);                                                 // 03 다음: 03이 깐 방 위에서 배경 · 흐림 · 글자 빛을 이어받는다
   scene05.update(p, dt, now / 1000);                                                 // 04 다음: 04의 끝 화면에서 전환 영상이 이어받고, 스크롤을 끌고 간다
   scene06.update(p, dt, now / 1000);                                                 // 05 다음: 애니메이션 끝 장면에서 이어받아 TV 앞으로
+  scene67.update(p, dt, now / 1000);                                                 // 06 다음: TV 화면에서 뒤로 빠져 창밖으로
+  scene07.update(p, dt, now / 1000);                                                 // 06 → 07 다음: 아파트 뒤에 도시 영상 판을 놓고, 카메라(둘러보기)와 불을 맡는다
   scene02.update(p, dt, now / 1000);
   hud.end();
   showProgress(p);

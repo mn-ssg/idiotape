@@ -34,6 +34,8 @@ const NEAR = [0.3, 0.02, -1.3];    // 손바닥을 비추면 다가오는 자리
 const TILT = 15;                   // 마우스를 따라 CRT가 기우는 최대 각도(02 물체와 같은 값)
 const SCAN = 1;                    // 손바닥을 이만큼 비추고 있으면 켜짐(초)
 const SCREEN_ASPECT = 0.484 / 0.32;   // CRT 화면 가로 · 세로
+const ENV = 1.5;                   // CRT에 닿는 방 빛 세기
+const GLASS = 0.3;                 // 유리에 비치는 방 빛의 세기(몸체는 1). 그대로 두면 천장 등이 유리에 희고 큰 얼룩으로 비쳐, 걸어 들어가는 내내 유리 위를 미끄러진다. 블렌더에서 CRT를 넣고 뽑은 장면에는 그 얼룩이 없다
 
 const clamp = (v) => Math.min(Math.max(v, 0), 1);
 const toward = (v, to, step) => (v < to ? Math.min(v + step, to) : Math.max(v - step, to));
@@ -76,7 +78,8 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   // 04와 주고받는 것. desk: 책상 앞에 있음(04가 시작해도 됨) · focus: 04가 넣는 값, 방이 흐린 04 화면으로 넘어간 정도 0 – 1
   // 05(js/scene05.js)가 넣는 것. leave: 05로 떠나는 정도 0 – 1(거울 창이 사라짐) · gone: 전환 영상이 이어받음(손 추적을 쉼) · white: 빛 화면이 화면을 덮은 정도 0 – 1(방 기계음이 잦아듦)
   // 06(js/scene06.js)이 넣는 것. hands: 06에서 다시 손을 받음(손 추적을 다시 돌림) · mirror: 06에서 거울 창이 보이는 정도 0 – 1
-  const room = { video: v03b, desk: false, focus: 0, leave: 0, gone: false, white: 0, hands: false, mirror: 0 };
+  // 06 → 07(js/scene67.js)이 넣는 것. away: 배경을 넘겨받음(06은 손을 뗀다) · outside: 창밖으로 나간 정도 0 – 1(방 기계음이 잦아듦)
+  const room = { video: v03b, desk: false, focus: 0, leave: 0, gone: false, white: 0, hands: false, mirror: 0, away: false, outside: 0 };
   let next = false;              // 04가 배경을 이어받았는가
   let dark = 0, veil = 1;        // 02가 검게 꺼진 정도 · 방 영상 위에 남은 검정
   let door = 0, walk = 0;        // 지금 보이는 장: 문(V23) · 걸어 들어감(V03a)
@@ -94,9 +97,15 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   go.then(() => new HDRLoader().loadAsync('assets/img/M6_room.hdr')).then((map) => {
     map.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = map;
+    dimGlass();
   });
   scene.environmentRotation.y = Math.PI / 2;
-  scene.environmentIntensity = 1.5;
+  scene.environmentIntensity = ENV;
+  // 유리만 방 빛을 약하게 받는다. 장면 빛 지도의 세기는 재질마다 바꿀 수 없어서, 유리 재질에는 같은 지도를 따로 걸고 세기를 낮춘다(빛 지도와 모델 중 늦게 온 쪽에서 부름)
+  const panes = [];
+  const dimGlass = () => {
+    for (const m of panes) { m.envMap = scene.environment; m.envMapRotation.y = Math.PI / 2; m.envMapIntensity = ENV * GLASS; m.needsUpdate = true; }
+  };
 
   // 카메라 길: 문 앞(고정) · 걸어 들어가는 61장 · 책상 앞. 블렌더 카메라를 그대로 옮긴 표
   let path = null;
@@ -126,12 +135,14 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
       for (const v of Object.values(o.material)) if (v && v.isTexture) stage.renderer.initTexture(v);
       if (o !== tube && o.parent !== tube) return;
       o.material.emissive.set(0xffffff);                               // 화면: 웹캠 그림이 유리에서 빛난다
+      panes.push(o.material);
       o.material.emissiveMap = webcam;
       o.material.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, glass);
         sh.fragmentShader = 'uniform float uTime, uOn, uFlash, uFace, uHas;\nuniform vec2 uFit;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', SCREEN_GLSL);
       };
     });
+    if (scene.environment) dimGlass();
     turn.add(root);
     crt = root;
   });
@@ -221,7 +232,8 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
     hold.position.y += Math.sin(near * Math.PI) * 0.04;                              // 살짝 떠올랐다 내려앉으며 옴
     turn.quaternion.slerpQuaternions(qHome, qNear, near);
     const tilt = TILT * s * ease(come);                                              // 손바닥을 비춰 깨우기 전에는 마우스를 따라 기울지 않는다(꺼진 채 가만히). 깨어나 다가오면서부터 따른다
-    hold.rotation.set(rad(mouse.y * tilt), rad(mouse.x * tilt), 0);
+    // 위아래로 숙이는 것은 내 앞에 떠 있을 때만. 데크 위 제자리에서는 좌우로만 돌아본다(바닥이 데크에서 들리거나 파고들지 않게)
+    hold.rotation.set(rad(mouse.y * tilt) * near, rad(mouse.x * tilt), 0);
     hold.updateMatrixWorld(true);
   }
 
@@ -365,7 +377,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
     if (here && room.mirror > 0) hud.mirror(room.mirror, hand, null, time);   // 06: 제자리에서 옅어졌다 다시 나타남
     else hud.mirror(lit && here && !room.gone ? away * ease(come) * (1 - room.leave) : 0, hand, screenAt && [screenAt[0], screenAt[1], screenWide], time);
 
-    roomTone(door / DOOR_END * (0.5 + 0.5 * walk / WALK_END) * (1 - room.white));          // 문이 열리며 방 안 기계음이 커지고, 들어가면 더 가까워짐
+    roomTone(door / DOOR_END * (0.5 + 0.5 * walk / WALK_END) * (1 - room.white) * (1 - room.outside));          // 문이 열리며 방 안 기계음이 커지고, 들어가면 더 가까워짐
   }
 
   return { update, room };

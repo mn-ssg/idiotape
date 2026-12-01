@@ -23,7 +23,7 @@ export function createHud() {
   const canvas = document.querySelector('#hud'), g = canvas.getContext('2d');
   const mirror = document.querySelector('#mirror'), mcan = mirror.querySelector('canvas'), mg = mcan.getContext('2d');
   let w = 0, h = 0, u = 1, dirty = false, drew = false;
-  const rings = [], trail = [];
+  const rings = [], trail = [], sparks = [];
   let mirrorAt = 0;
 
   function resize() {
@@ -52,15 +52,28 @@ export function createHud() {
     }
     for (let i = rings.length - 1; i >= 0; i--) {                    // 고리: 손 자리에서 물결처럼 세 겹이 퍼짐(작은 고리는 한 겹, 짧게)
       const r = rings[i];
-      r.t += dt / (r.small ? 0.55 : 1.3);
+      r.t += dt / (r.small ? 0.55 : r.big ? 2 : 1.3);
       if (r.t >= 1) { rings.splice(i, 1); continue; }
       for (let k = 0; k < (r.small ? 1 : 3); k++) {
         const t = r.t - k * 0.14;
         if (t <= 0) continue;
         const e = 1 - Math.pow(1 - t, 3);
         line(`rgba(${r.rgb || PAPER}, ${0.7 * (1 - t) * (1 - t)})`, r.rgb ? 1.5 : 1);
-        g.beginPath(); g.arc(r.x, r.y, (r.small ? 12 + e * 34 : 20 + e * 520) * u, 0, 6.283); g.stroke();
+        g.beginPath(); g.arc(r.x, r.y, (r.small ? 12 + e * 34 : 20 + e * (r.big ? 1400 : 520)) * u, 0, 6.283); g.stroke();
       }
+      drew = true;
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {                   // 불꽃(07): 불이 켜진 자리에서 작은 십자 · 점이 튀어 나갔다 사그라짐
+      const s = sparks[i];
+      s.t += dt / s.life;
+      if (s.t >= 1) { sparks.splice(i, 1); continue; }
+      const slow = Math.pow(0.04, dt);
+      s.x += s.vx * dt * u; s.y += s.vy * dt * u; s.vx *= slow; s.vy *= slow;
+      const a = Math.min(s.t / 0.08, 1) * (1 - s.t) * (1 - s.t), x = Math.round(s.x) + 0.5, y = Math.round(s.y) + 0.5, arm = s.size * u;
+      if (s.cross) {
+        line(`rgba(${s.rgb}, ${a})`, 1);
+        g.beginPath(); g.moveTo(x - arm, y); g.lineTo(x + arm, y); g.moveTo(x, y - arm); g.lineTo(x, y + arm); g.stroke();
+      } else { g.fillStyle = `rgba(${s.rgb}, ${a})`; g.fillRect(x - arm / 2, y - arm / 2, arm, arm); }
       drew = true;
     }
   }
@@ -106,7 +119,28 @@ export function createHud() {
 
   // 켜지는 순간 손 자리에서 고리가 퍼진다
   // rgb: 물결 색('r, g, b'). 없으면 종이색(06 게임을 고르면 그 게임 색)
-  function ripple(x, y, rgb) { rings.push({ x, y, t: 0, rgb }); }
+  // big: 화면을 다 덮는 큰 물결(07 · 도시가 다 켜질 때)
+  function ripple(x, y, rgb, big = false) { rings.push({ x, y, t: 0, rgb, big }); }
+  // 불꽃 한 줌(07 · 건물에 불이 켜지는 자리). rgb: 색 'r, g, b'
+  function spark(x, y, rgb) {
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * 6.283, v = 140 + Math.random() * 620;
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, t: 0, life: 0.5 + Math.random() * 0.5, rgb, cross: i % 3 === 0, size: i % 3 === 0 ? 5 + Math.random() * 4 : 2 + Math.random() * 2.5 });
+    }
+  }
+  // 쓸기 선(07): 손이 지나간 길을 가는 선으로(피그마 시안: 머리는 자홍, 꼬리는 청록). 오래된 쪽부터 옅어진다. points: [x, y, 찍은 때(초)] · now: 지금(초)
+  function sweep(points, now) {
+    if (points.length < 2) return;
+    g.setLineDash([]); g.lineCap = 'round';
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1], q = points[i], a = 1 - (now - q[2]) / 0.6;
+      if (a <= 0 || Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.4 * w) continue;
+      g.strokeStyle = `rgb(${Math.round(25 + 230 * a)}, ${Math.round(211 - 132 * a)}, ${Math.round(197 + 19 * a)})`; g.globalAlpha = Math.min(a * 1.6, 1); g.lineWidth = (1 + 2 * a) * u;
+      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+    }
+    g.globalAlpha = 1; g.lineCap = 'butt';
+    drew = true;
+  }
   // 작은 고리 하나(04 · 1/4 바퀴 감을 때마다)
   function ping(x, y) { rings.push({ x, y, t: 0, small: true }); }
 
@@ -231,20 +265,22 @@ export function createHud() {
   const toMe = (x, y, shrink, to) => (to ? [x + (to[0] - x) * shrink, y + (to[1] - y) * shrink] : [x, y]);
   // 쓸어 넘기기: 손바닥이 표지 위를 오른쪽에서 왼쪽으로 지나간다. 잔상 둘(25% · 50%)이 뒤따르고, 지나갈 길은 점선과 화살표
   // box: 표지 자리 · size: 손 높이 · t: 시범 0 – 1 · show: 나타난 정도 · shrink: 내 손이 잡혀 빨간 점으로 줄어든 정도(to 자리로 가며)
-  function guideSwipe(box, size, t, show, shrink = 0, to = null) {
-    if (show <= 0 || !HANDS.palm.path) return;
-    const bw = box[2] - box[0], y = box[1] + (box[3] - box[1]) * 0.56, x0 = box[2] - bw * 0.08, x1 = box[0] + bw * 0.08, fade = cycle(t);
+  // dir: −1 오른쪽에서 왼쪽(06 표지 넘기기), +1 왼쪽에서 오른쪽(07 도시 위를 쓸기) · kind: 손 그림(palm 손바닥 · open 편 손)
+  function guideSwipe(box, size, t, show, shrink = 0, to = null, dir = -1, kind = 'palm') {
+    if (show <= 0 || !HANDS[kind].path) return;
+    const bw = box[2] - box[0], y = box[1] + (box[3] - box[1]) * 0.56, fade = cycle(t);
+    const x0 = dir < 0 ? box[2] - bw * 0.08 : box[0] + bw * 0.08, x1 = dir < 0 ? box[0] + bw * 0.08 : box[2] - bw * 0.08, end = x1 + dir * bw * 0.1;
     const at = (k) => { const e = Math.min(Math.max((k - 0.14) / 0.6, 0), 1); return x0 + (x1 - x0) * e * e * (3 - 2 * e); };
     const lineY = y + size * 0.5;
-    g.globalAlpha = show * fade * (1 - shrink) * 0.8;                  // 갈 길: 손 아래 점선 + 왼쪽 끝 화살표
+    g.globalAlpha = show * fade * (1 - shrink) * 0.8;                  // 갈 길: 손 아래 점선 + 가는 쪽 끝 화살표
     line(`rgba(${PAPER}, 0.9)`, 1, [4 * u, 5 * u]);
-    g.beginPath(); g.moveTo(x0 + bw * 0.1, lineY); g.lineTo(x1 - bw * 0.1, lineY); g.stroke();
+    g.beginPath(); g.moveTo(x0 - dir * bw * 0.1, lineY); g.lineTo(end, lineY); g.stroke();
     g.setLineDash([]);
-    g.beginPath(); g.moveTo(x1 - bw * 0.1 + 9 * u, lineY - 6 * u); g.lineTo(x1 - bw * 0.1, lineY); g.lineTo(x1 - bw * 0.1 + 9 * u, lineY + 6 * u); g.stroke();
+    g.beginPath(); g.moveTo(end - dir * 9 * u, lineY - 6 * u); g.lineTo(end, lineY); g.lineTo(end - dir * 9 * u, lineY + 6 * u); g.stroke();
     g.globalAlpha = 1;
     for (const [lag, alpha] of [[0.16, 0.25], [0.08, 0.5], [0, 1]]) {
       const [x, hy] = toMe(at(t - lag), y, shrink, to);
-      drawHand('palm', x, hy, size * (1 - shrink), alpha * show * fade, 1, lag === 0);
+      drawHand(kind, x, hy, size * (1 - shrink), alpha * show * fade, 1, lag === 0);
     }
     const [cx, cy] = toMe(at(t), y, shrink, to);
     drawDot(cx, cy, show * (shrink > 0 ? 1 : fade), shrink);
@@ -407,5 +443,5 @@ export function createHud() {
     for (const pt of hand.points) { const p = at(pt); mg.beginPath(); mg.arc(p[0], p[1], W / 256 * 2, 0, 6.283); mg.fill(); }
   }
 
-  return { begin, end, marker, scan, circle, ripple, ping, guide, guideCircle, aim, corners, half, streak, glint, guideSwipe, guideFlip, guideHold, mirror: showMirror, get unit() { return u; } };
+  return { begin, end, marker, scan, circle, ripple, ping, spark, sweep, guide, guideCircle, aim, corners, half, streak, glint, guideSwipe, guideFlip, guideHold, mirror: showMirror, get unit() { return u; } };
 }

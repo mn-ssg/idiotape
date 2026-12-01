@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const FOV = 15;                              // 카메라 세로 시야각
 const DIST = 10;                             // 카메라에서 영상 판까지
@@ -101,6 +102,123 @@ const FX = {
   `,
 };
 
+// ── 빛줄기(07 도시에 불): 손바닥 자리에서 빛이 뻗어 나간다 ──
+// 화면에서 밝은 곳(손 둘레의 켜진 창 · 손이 지나간 빛 꼬리 · 손바닥 빛)만 반 크기 그림에 따로 모으고, 그 빛을 손 자리에서 바깥으로 길게 끌어 본 그림에 더한다.
+// 빛을 끄는 부분은 Erkaman/glsl-godrays(MIT · github.com/Erkaman/glsl-godrays · GPU Gems 3 "Volumetric Light Scattering as a Post-Process")의 godrays()를 옮긴 것
+const RAY_POINTS = 12;
+const RAY_SOURCE = /* glsl */`
+  uniform sampler2D tDiffuse;
+  uniform vec2 uLight;
+  uniform float uAspect, uReach, uCore;
+  uniform vec4 uPoints[${RAY_POINTS}];                                // 빛 꼬리 점: 자리 x, y · 세기 · 색(0 청록 – 1 자홍)
+  varying vec2 vUv;
+  void main() {
+    vec3 c = texture2D(tDiffuse, vUv).rgb;
+    vec2 d = (vUv - uLight) * vec2(uAspect, 1.0);
+    vec3 lit = max(c - 0.35, 0.0) * 0.55 * exp(-dot(d, d) / (uReach * uReach));   // 손 둘레의 켜진 창
+    vec3 glow = vec3(1.0, 0.94, 0.86) * uCore * exp(-dot(d, d) / 0.0006);  // 손바닥 가운데
+    for (int i = 0; i < ${RAY_POINTS}; i++) {
+      vec4 pt = uPoints[i];
+      if (pt.z <= 0.0) continue;
+      vec2 e = (vUv - pt.xy) * vec2(uAspect, 1.0);
+      float r = 0.01 + 0.022 * pt.z;
+      glow += mix(vec3(0.10, 0.83, 0.77), vec3(1.0, 0.31, 0.85), pt.w) * pt.z * 0.55 * exp(-dot(e, e) / (r * r));
+    }
+    gl_FragColor = vec4(lit + glow, 1.0);
+  }
+`;
+const RAY_MARCH = /* glsl */`
+  uniform sampler2D tSrc;
+  uniform vec2 uLight;
+  varying vec2 vUv;
+  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  vec3 godrays(float density, float weight, float decay, float exposure, sampler2D occlusionTexture, vec2 screenSpaceLightPos, vec2 uv) {
+    vec3 fragColor = vec3(0.0);
+    vec2 deltaTextCoord = (uv - screenSpaceLightPos) * (1.0 / 44.0) * density;
+    vec2 textCoo = uv - deltaTextCoord * hash(gl_FragCoord.xy);        // 띠가 지지 않게 시작 자리를 조금씩 어긋나게
+    float illuminationDecay = 1.0;
+    for (int i = 0; i < 44; i++) {
+      textCoo -= deltaTextCoord;
+      fragColor += texture2D(occlusionTexture, textCoo).xyz * illuminationDecay * weight;
+      illuminationDecay *= decay;
+    }
+    return fragColor * exposure;
+  }
+  void main() { gl_FragColor = vec4(godrays(0.92, 0.05, 0.965, 1.0, tSrc, uLight, vUv), 1.0); }
+`;
+const RAY_JOIN = /* glsl */`
+  uniform sampler2D tDiffuse, tSrc, tShaft;
+  uniform float uPower;
+  varying vec2 vUv;
+  void main() { gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb + (texture2D(tShaft, vUv).rgb * 0.8 + texture2D(tSrc, vUv).rgb * 0.3) * uPower, 1.0); }
+`;
+class RaysPass extends Pass {
+  constructor() {
+    super();
+    const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.src = target(); this.shaft = target();
+    this.light = { value: new THREE.Vector2(0.5, 0.5) };
+    this.points = { value: Array.from({ length: RAY_POINTS }, () => new THREE.Vector4()) };
+    const quad = (fragmentShader, uniforms) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VERT, fragmentShader, depthTest: false, depthWrite: false }));
+    this.source = quad(RAY_SOURCE, { tDiffuse: { value: null }, uLight: this.light, uAspect: { value: 1 }, uReach: { value: 0.5 }, uCore: { value: 1 }, uPoints: this.points });
+    this.march = quad(RAY_MARCH, { tSrc: { value: this.src.texture }, uLight: this.light });
+    this.join = quad(RAY_JOIN, { tDiffuse: { value: null }, tSrc: { value: this.src.texture }, tShaft: { value: this.shaft.texture }, uPower: { value: 0 } });
+  }
+  setSize(w, h) { this.src.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); this.shaft.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+  render(renderer, writeBuffer, readBuffer) {
+    this.source.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.src); this.source.render(renderer);
+    renderer.setRenderTarget(this.shaft); this.march.render(renderer);
+    this.join.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.join.render(renderer);
+  }
+}
+
+// ── 화면 일그러짐(07): 퍼져 나가는 충격파 고리 + 디지털 글리치(색 번짐 · 밀린 조각 · 잡음) ──
+// 충격파: pmndrs/postprocessing(Zlib · github.com/pmndrs/postprocessing)의 ShockWaveEffect(shock-wave.frag)를 화면 기준으로 줄여 옮김
+// 글리치: three.js(MIT · github.com/mrdoob/three.js r187) examples/jsm/shaders/DigitalGlitch.js를 세기(uGlitch)로 조절하게 옮김
+const WARP = {
+  uniforms: { tDiffuse: { value: null }, tDisp: { value: null }, uShock: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uAspect: { value: 1 }, uGlitch: { value: 0 },
+    uSeed: { value: 0.02 }, uSeedX: { value: 0.02 }, uSeedY: { value: 0.02 }, uDistX: { value: 0.5 }, uDistY: { value: 0.6 }, uAngle: { value: 0 } },
+  vertexShader: QUAD_VERT,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse, tDisp;
+    uniform vec4 uShock[2];                                             // 고리: 가운데 x, y · 반지름 · 세기
+    uniform float uAspect, uGlitch, uSeed, uSeedX, uSeedY, uDistX, uDistY, uAngle;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 p = vUv, offset = vec2(0.0);
+      for (int i = 0; i < 2; i++) {
+        vec4 s = uShock[i];
+        if (s.w <= 0.0) continue;
+        vec2 difference = (p - s.xy) * vec2(uAspect, 1.0);
+        float distance = length(difference), waveSize = 0.07 + s.z * 0.1;
+        if (distance > s.z && distance < s.z + waveSize) {
+          float cosSin = (1.0 - cos((distance - s.z) * 6.2832 / waveSize)) * 0.5;
+          vec2 push = cosSin * s.w * difference / max(distance, 0.0001) / vec2(uAspect, 1.0);
+          p -= push;
+          offset += push * 0.35;                                        // 고리 자리에서는 색도 조금 갈라진다
+        }
+      }
+      if (uGlitch > 0.0) {
+        float disp = texture2D(tDisp, p * uSeed * uSeed).r, col_s = 0.05;
+        if (uGlitch > 0.6) {                                            // 세게 터질 때만 가로 · 세로 띠가 뒤집힌다
+          if (p.y < uDistX + col_s && p.y > uDistX - col_s * uSeed) p.y = uSeedX > 0.0 ? 1.0 - (p.y + uDistY) : uDistY;
+          if (p.x < uDistY + col_s && p.x > uDistY - col_s * uSeed) p.x = uSeedY > 0.0 ? uDistX : 1.0 - (p.x + uDistX);
+        }
+        float hard = smoothstep(0.5, 1.0, uGlitch) * 0.5;               // 조각이 밀리는 것도 세게 터질 때만(약할 때는 색 번짐과 잡음뿐)
+        p.x += disp * uSeedX * (uSeed / 5.0) * hard;
+        p.y += disp * uSeedY * (uSeed / 5.0) * hard;
+        offset += 0.008 * uGlitch * vec2(cos(uAngle), sin(uAngle));
+      }
+      vec3 c = vec3(texture2D(tDiffuse, p + offset).r, texture2D(tDiffuse, p).g, texture2D(tDiffuse, p - offset).b);
+      c += 0.1 * uGlitch * rand(vec2(floor(gl_FragCoord.x * 0.5) * uSeed, floor(gl_FragCoord.y * 0.5) * uSeed * 50.0));
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+};
+
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -163,10 +281,25 @@ export function createStage(canvas) {
   // 배경 위에 얹는 실시간 3D 겹(02 물체 · 03 CRT · 04 카세트)은 장면이 layer()로 이 자리(블룸 앞)에 넣는다
   const BLOOM = 0.18;
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM, 0.4, 0.75);   // 세기 · 번짐 · 밝기 문턱
+  const rays = new RaysPass();                                 // 빛줄기(07): 3D 겹까지 그린 뒤, 블룸 앞
+  rays.enabled = false;
+  composer.addPass(rays);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const warp = new ShaderPass(WARP);                           // 충격파 고리 · 글리치(07)
+  warp.enabled = false;
+  { // 글리치 조각 무늬: 작은 잡음 그림(three.js GlitchPass와 같은 방식)
+    const size = 64, d = new Float32Array(size * size);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random();
+    const tex = new THREE.DataTexture(d, size, size, THREE.RedFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    warp.uniforms.tDisp.value = tex;
+  }
+  composer.addPass(warp);
   const fx = new ShaderPass(FX);
   composer.addPass(fx);
+  const shocks = [];                                           // 퍼져 나가는 충격파 고리(최대 둘)
+  let glitchFor = 0, glitchLeft = 0, glitchPower = 0, glitchTick = 0;
 
   const stage = {
     zoom: 1,                        // 배경 크기 목표값(버튼에 올렸을 때)
@@ -178,6 +311,11 @@ export function createStage(canvas) {
     shade: 0,                       // 가장자리를 더 어둡게 0 – 1(05 애니메이션: 밝은 장면에서도 구석의 로고 · 글자가 읽히게. 피그마 화면 05의 '가장자리 어둡게')
     glow: 1,                        // 블룸(밝은 곳이 번지는 빛) 세기 0 – 1. 넓게 밝은 화면에서는 줄인다(05 빛 화면 · 애니메이션: 번지면 화면 속 그림이 하얗게 날아감)
     blur: 0,                        // 배경(영상)이 흐려진 정도 0 – 1. 3D 겹은 또렷하게 남는다(03 CRT가 다가올 때 · 04 초점이 옮겨 갈 때)
+    // 빛줄기(07): x, y = 빛이 뻗어 나오는 자리(화면 px) · power = 세기(0이면 꺼짐) · reach = 둘레의 켜진 창을 어디까지 빛으로 칠지(화면 높이 기준) · core = 그 자리의 빛 덩어리 세기
+    // points = 빛 꼬리 점들 [x, y, 세기 0 – 1, 색 0 청록 – 1 자홍] (최대 12개)
+    beam: { x: 0, y: 0, power: 0, reach: 0.5, core: 1, points: [] },
+    noise: 0,                       // 화면 잡음을 더 얹는 정도 0 – 1(07 불이 들어오는 순간)
+    shock, glitch,
     get showing() { return shown; },   // 지금 배경에 걸린 영상
     clouds: [{ zoom: 1, fade: 1 }, { zoom: 1, fade: 1 }],   // 구름 판 뒤 · 앞: 크기 · 진하기
     get sat() { return fx.uniforms.uSat.value; },
@@ -186,26 +324,54 @@ export function createStage(canvas) {
   };
 
   const srgb = (tex) => { tex.colorSpace = THREE.SRGBColorSpace; return tex; };
+  // 영상들을 붙여 두는 자리(무대 뒤, 2px). 보이지는 않는다
+  const shelf = document.createElement('div');
+  shelf.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;pointer-events:none;z-index:-1';
+  shelf.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(shelf);
+  const ticks = [];                                          // 영상마다 매 프레임 할 일
 
   // 영상 하나를 준비한다. loop면 반복 재생용, 아니면 스크롤로 돌리는 용(frame으로 장면을 고름)
   // sound: 소리를 끄지 않음(05 애니메이션) · lazy: 처음에는 읽지 않고 load()를 부를 때 읽기 시작(큰 영상이 앞 장면 영상을 밀어내지 않게)
   function video(src, { loop = false, sound = false, lazy = false } = {}) {
     const el = document.createElement('video');
     Object.assign(el, { src, muted: !sound, loop, playsInline: true, preload: lazy ? 'none' : 'auto' });
+    el.style.cssText = 'display:block;width:2px;height:2px';
+    shelf.appendChild(el);                                   // 문서에 붙여 둔다(무대 뒤 2px): 문서 밖 영상은 브라우저가 새 장면을 늦게 내주거나(크롬) 안 내줄 수 있다(사파리)
     const texture = srgb(new THREE.VideoTexture(el));
     const fresh = () => { texture.needsUpdate = true; };
     el.addEventListener('loadeddata', fresh);
-    el.addEventListener('seeked', fresh);
 
+    // 스크롤로 돌리는 영상: 한 장으로 옮긴 뒤, 그 장이 실제로 준비됐을 때(브라우저의 장면 알림) 그림을 올리고 at을 바꾼다.
+    // '옮김 끝(seeked)' 알림만 믿으면 사파리에서는 새 장면이 한 박자 늦게 준비돼 옛 장면이 그대로 남고, 3D만 먼저 가서 따로 논다(11-30)
     let want = -1, busy = false, at = 0, loaded = false;
+    let moved = 0, hold = false, again = 0;                  // 옮김이 끝난 뒤 지난 프레임 수 · 올린 그림을 한 번 그릴 때까지 다음 옮김을 미룸 · 멈춰 있을 때 몇 번 더 올림
     const seek = () => {
-      if (busy || want < 0 || el.readyState < 1) return;   // 아직 읽지 않은 영상(lazy)은 읽힌 뒤에 그 장으로 간다
+      if (busy || hold || want < 0 || el.readyState < 1) return;   // 아직 읽지 않은 영상(lazy)은 읽힌 뒤에 그 장으로 간다
       const t = (want + 0.5) / FPS;
       if (Math.abs(el.currentTime - t) < 0.4 / FPS) return;
-      busy = true;
+      busy = true; moved = 0;
       el.currentTime = t;
     };
-    el.addEventListener('seeked', () => { at = Math.round(el.currentTime * FPS - 0.5); busy = false; seek(); });   // 끝나면 그사이 바뀐 목표로 다시
+    const landed = (frame) => { at = frame; texture.needsUpdate = true; busy = false; moved = 0; hold = true; again = 6; };
+    el.addEventListener('seeked', () => { moved = 1; });
+    if ('requestVideoFrameCallback' in el) {
+      const onFrame = (now, meta) => {
+        if (busy && moved > 0 && !el.seeking) landed(Math.floor(meta.mediaTime * FPS + 0.01));   // 이 장이 지금 그림으로 올릴 수 있는 장
+        el.requestVideoFrameCallback(onFrame);
+      };
+      el.requestVideoFrameCallback(onFrame);
+    }
+    // 매 프레임, 화면을 그린 뒤에 부른다
+    const tick = () => {
+      if (busy && moved > 0 && ++moved > 4 && !el.seeking) landed(Math.round(el.currentTime * FPS - 0.5));   // 장면 알림이 오지 않는 브라우저: 조금 기다렸다 넘어간다
+      hold = false;                                          // 방금 올린 그림을 그렸다: 다음 장으로 옮겨도 된다
+      if (!busy) {
+        if (again > 0 && !el.seeking && el.paused) { again--; texture.needsUpdate = true; }   // 멈춰 있으면 몇 번 더 올린다(늦게 준비된 장면도 놓치지 않게)
+        seek();
+      }
+    };
+    ticks.push(tick);
     el.addEventListener('loadedmetadata', seek);
     return {
       el, texture,
@@ -277,7 +443,7 @@ export function createStage(canvas) {
     camera3d.aspect = camera.aspect; camera3d.updateProjectionMatrix();
     const pass = new RenderPass(scene3d, camera3d);
     pass.clear = false; pass.clearDepth = true; pass.enabled = false;
-    composer.insertPass(pass, composer.passes.indexOf(bloom));
+    composer.insertPass(pass, composer.passes.indexOf(rays));
     return {
       get on() { return pass.enabled; },
       set on(v) { pass.enabled = !!v; },
@@ -322,6 +488,17 @@ export function createStage(canvas) {
   window.addEventListener('resize', resize);
   resize();
 
+  // 충격파 고리 하나를 퍼뜨린다(07). x, y: 가운데(화면 px) · amp: 세기(화면이 밀리는 정도) · far: 퍼지는 거리(화면 높이 기준) · seconds: 걸리는 시간
+  function shock(x, y, amp = 0.03, far = 1.4, seconds = 1.3) {
+    if (shocks.length >= 2) shocks.shift();
+    shocks.push({ x: x / window.innerWidth, y: 1 - y / window.innerHeight, amp, far, time: seconds, t: 0 });
+  }
+  // 글리치를 잠깐 건다(07). power: 세기 0 – 1(0.6을 넘으면 띠가 뒤집힌다) · seconds: 길이
+  function glitch(power, seconds) {
+    if (power < glitchPower && glitchLeft > 0) return;
+    glitchPower = power; glitchFor = glitchLeft = seconds;
+  }
+
   let zoom = 1;
   function update(dt, time) {
     zoom += (stage.zoom - zoom) * (1 - Math.pow(1 - FOLLOW, dt * 60));
@@ -361,12 +538,42 @@ export function createStage(canvas) {
       b.uniforms.uDir.value.set(i % 2 ? 0 : px / (window.innerWidth * renderer.getPixelRatio()), i % 2 ? px / (window.innerHeight * renderer.getPixelRatio()) : 0);
     });
     fx.uniforms.uVignette.value = 0.55 + 0.25 * stage.shade;
+    fx.uniforms.uGrain.value = 0.06 + 0.07 * stage.noise;
+    // 빛줄기
+    const beam = stage.beam;
+    rays.enabled = beam.power > 0.004;
+    if (rays.enabled) {
+      const w = window.innerWidth, h = window.innerHeight, su = rays.source.material.uniforms;
+      rays.light.value.set(beam.x / w, 1 - beam.y / h);
+      su.uAspect.value = camera.aspect; su.uReach.value = beam.reach; su.uCore.value = beam.core;
+      rays.join.material.uniforms.uPower.value = beam.power;
+      rays.points.value.forEach((v, i) => { const pt = beam.points[i]; if (pt) v.set(pt[0] / w, 1 - pt[1] / h, pt[2], pt[3]); else v.set(0, 0, 0, 0); });
+    }
+    // 충격파 고리 · 글리치
+    for (let i = shocks.length - 1; i >= 0; i--) { shocks[i].t += dt / shocks[i].time; if (shocks[i].t >= 1) shocks.splice(i, 1); }
+    glitchLeft = Math.max(glitchLeft - dt, 0);
+    const jolt = glitchLeft > 0 ? glitchPower * Math.min(glitchLeft / (glitchFor * 0.35), 1) : 0;
+    if (glitchLeft <= 0) glitchPower = 0;
+    warp.enabled = shocks.length > 0 || jolt > 0;
+    if (warp.enabled) {
+      const wu = warp.uniforms;
+      wu.uAspect.value = camera.aspect;
+      wu.uShock.value.forEach((v, i) => { const s = shocks[i]; if (s) { const e = 1 - Math.pow(1 - s.t, 2); v.set(s.x, s.y, e * s.far, s.amp * (1 - s.t) * (1 - s.t)); } else v.set(0, 0, 0, 0); });
+      wu.uGlitch.value = jolt;
+      if (jolt > 0 && --glitchTick <= 0) {                             // 서너 프레임마다 조각 모양을 바꾼다
+        glitchTick = 3;
+        wu.uSeed.value = Math.random(); wu.uAngle.value = (Math.random() * 2 - 1) * Math.PI;
+        wu.uSeedX.value = Math.random() * 2 - 1; wu.uSeedY.value = Math.random() * 2 - 1;
+        wu.uDistX.value = Math.random(); wu.uDistY.value = Math.random();
+      }
+    }
     bloom.strength = BLOOM * stage.glow;
     bloom.enabled = stage.glow > 0.01;
     fx.uniforms.uTime.value = time;
     fx.uniforms.uDim.value = stage.dim;
     fx.uniforms.uBlack.value = stage.black;
     composer.render(dt);
+    for (const tick of ticks) tick();
   }
 
   return stage;
