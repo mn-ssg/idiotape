@@ -40,9 +40,13 @@ function space() {
 const NIGHT = 1;               // 전체 세기(1 = 아래 겹들의 세기 그대로). 더 작게 · 크게는 이 값만 바꾸면 된다
 const DRONE = 0.014;           // 드론이 가장 가까울 때 세기
 const nightWant = [0, 0];       // 장면별로 바라는 세기: [00 – 01, 06 → 07 창밖]. 큰 쪽을 튼다
+let droneBus = null, droneOn = true;   // 드론 소리만 따로 모은 출구 · 드론을 띄우는가
 export function ambience(level, who = 0) {
   nightWant[who] = level;
   level = Math.max(nightWant[0], nightWant[1]);
+  // 드론 소리는 00 – 01에서만 난다(12-01: 06 → 07 창밖 · 07 · 07 → 08에서는 뺌 → 거기는 밤 공기만). 지나가던 드론도 곧 잦아들고, 새로 띄우지 않는다
+  const fly = nightWant[0] > 0.02;
+  if (fly !== droneOn) { droneOn = fly; if (droneBus) droneBus.gain.setTargetAtTime(fly ? 1 : 0, ctx.currentTime, 0.25); }
   if (!night && level <= 0) return;
   if (!night) {
     const ac = audio(), rate = ac.sampleRate;
@@ -79,18 +83,20 @@ export function ambience(level, who = 0) {
     loop(11, white).connect(band).connect(breeze).connect(night);
     sway(breeze.gain, 0.06, 0.0035);
     sway(band.frequency, 0.037, 180);
+    droneBus = gain(droneOn ? 1 : 0);
+    droneBus.connect(night);
     // 멀리 지나가는 드론: 프로펠러 넷이 조금씩 어긋나 웅웅거리고, 한쪽에서 다가와 반대쪽으로 멀어진다(가까울 때 높고 멀어지며 낮아짐)
     const fly = () => {
       const len = 8 + Math.random() * 5;                                             // 한 대가 지나가는 시간(초)
       setTimeout(fly, (len * 0.55 + Math.random() * 7) * 1000);                      // 다음 드론. 가끔 두 대가 겹친다
-      if (nightLevel < 0.02 || ac.state !== 'running') return;                       // 00 – 01 밖에서는 띄우지 않음
+      if (!droneOn || nightLevel < 0.02 || ac.state !== 'running') return;           // 00 – 01 밖에서는 띄우지 않음
       const t = ac.currentTime + 0.1, hz = 92 + Math.random() * 70, side = Math.random() < 0.5 ? -1 : 1, far = 0.45 + 0.55 * Math.random();
       const out = gain(0), pan = ac.createStereoPanner(), swell = new Float32Array(64);
       for (let i = 0; i < 64; i++) swell[i] = DRONE * far * Math.sin(Math.PI * i / 63) ** 2.4;
       out.gain.setValueCurveAtTime(swell, t, len);
       pan.pan.setValueAtTime(-0.8 * side, t); pan.pan.linearRampToValueAtTime(0.8 * side, t + len);
       const body = filter('bandpass', 420 + hz, 0.6), dist = filter('lowpass', 500 + 900 * far);   // 멀수록 먹먹하게
-      body.connect(dist).connect(out).connect(pan).connect(night);
+      body.connect(dist).connect(out).connect(pan).connect(droneBus);
       for (const ratio of [1, 1.017, 0.988, 1.031]) {
         const o = ac.createOscillator();
         o.type = 'sawtooth'; o.frequency.value = hz * ratio;
@@ -267,10 +273,10 @@ export function wind() {
 
 // 02 거실: 칸마다 하나씩 + 물체가 날아들 때 바람 소리.
 // 임시: 전부 코드로 만든 소리. 녹음 파일이 생기면 이름(name)별로 파일을 틀게 바꾸면 된다.
-export function cue(name) {
+export function cue(name, ...how) {
   const ac = audio(), t0 = ac.currentTime;
   // 걸러 낸 잡음 한 번: 시작(초) · 길이 · 세기 · 거르는 방식 · 주파수(처음 → 끝)
-  const hiss = (at, dur, peak, type, f0, f1 = f0, q = 0.8) => {
+  const hiss = (at, dur, peak, type, f0, f1 = f0, q = 0.8, out = master) => {
     const src = ac.createBufferSource(), buf = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     src.buffer = buf;
@@ -278,7 +284,7 @@ export function cue(name) {
     f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + Math.min(0.3 * dur, 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(master);
+    src.connect(f).connect(g).connect(out);
     src.start(t);
   };
   // 음 하나: 시작 · 길이 · 세기 · 파형 · 주파수(처음 → 끝)
@@ -298,6 +304,8 @@ export function cue(name) {
     out.connect(send).connect(space());
     return out;
   };
+  // 왼쪽(-1) – 오른쪽(1) 자리에 놓인 출구(울림 포함)
+  const side = (pan, amount) => { const p = ac.createStereoPanner(); p.pan.value = pan; p.connect(wet(amount)); return p; };
   // 딸깍: 바로 터지고 곧 잦아드는 잡음 알갱이. 시작 · 길이 · 세기 · 가운데 주파수 · 좁기
   const click = (at, dur, peak, f, q, out) => {
     const src = ac.createBufferSource(), n = Math.ceil(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
@@ -585,11 +593,33 @@ export function cue(name) {
       tone(0.05, 1.8, 0.007, 'sine', 240, 240, out);
       for (let i = 0; i < 14; i++) click(0.12 + Math.random() * 1.2, 0.014, 0.04 + Math.random() * 0.05, 1300 + Math.random() * 1700, 1.4, out);
     },
+    // ── 07 → 08 하늘로 오르기 ──
+    skyRise() {                                                                                    // 카메라가 도시 위로 크게 오름: 낮은 바람이 천천히 부풀었다가 높아지며 잦아듦
+      const src = ac.createBufferSource(), n = Math.ceil(ac.sampleRate * 3.6), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      src.buffer = buf;
+      const band = ac.createBiquadFilter(), g = ac.createGain();
+      band.type = 'bandpass'; band.Q.value = 0.6;
+      band.frequency.setValueAtTime(190, t0); band.frequency.exponentialRampToValueAtTime(620, t0 + 1.6); band.frequency.exponentialRampToValueAtTime(950, t0 + 3.6);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.085, t0 + 1.3); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.6);
+      src.connect(band).connect(g).connect(wet(0.2));
+      src.start(t0);
+    },
+    fireUp(pan = 0, k = 1) {                                                                       // 폭죽이 올라감: 멀리서 가늘게 솟는 공기 소리
+      hiss(0, 0.8, 0.06 * k, 'bandpass', 600, 1900, 3, side(pan, 0.4));
+    },
+    fireBurst(pan = 0, k = 1) {                                                                    // 폭죽이 터짐: 터지는 순간 + 낮은 펑 + 퍼져 나가는 공기 + 타닥타닥 잦아드는 불티
+      const out = side(pan, 0.6);
+      click(0, 0.05, 0.26 * k, 420, 0.6, out);
+      tone(0, 0.5, 0.15 * k, 'sine', 110, 36, out);
+      hiss(0.01, 1.0, 0.03 * k, 'lowpass', 1600, 400, 0.7, out);
+      for (let i = 0; i < 22; i++) { const r = Math.random(); click(0.18 + r, 0.012, 0.045 * k * (1 - r * 0.7) * (0.4 + 0.6 * Math.random()), 2800 + Math.random() * 4200, 3, out); }
+    },
     ding() {                                                                                       // 안내 손이 나타날 때 작은 "띵" 하나
       const out = wet(0.4);
       tone(0, 0.7, 0.035, 'sine', 1318.5, 1318.5, out);
       tone(0, 0.45, 0.012, 'sine', 2637, 2637, out);
     },
   };
-  sounds[name]();
+  sounds[name](...how);
 }

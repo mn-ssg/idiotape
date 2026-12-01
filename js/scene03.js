@@ -79,7 +79,7 @@ export function createScene03(stage, textLight, scroll, hand, hud) {
   // 05(js/scene05.js)가 넣는 것. leave: 05로 떠나는 정도 0 – 1(거울 창이 사라짐) · gone: 전환 영상이 이어받음(손 추적을 쉼) · white: 빛 화면이 화면을 덮은 정도 0 – 1(방 기계음이 잦아듦)
   // 06(js/scene06.js)이 넣는 것. hands: 06에서 다시 손을 받음(손 추적을 다시 돌림) · mirror: 06에서 거울 창이 보이는 정도 0 – 1
   // 06 → 07(js/scene67.js)이 넣는 것. away: 배경을 넘겨받음(06은 손을 뗀다) · outside: 창밖으로 나간 정도 0 – 1(방 기계음이 잦아듦)
-  const room = { video: v03b, desk: false, focus: 0, leave: 0, gone: false, white: 0, hands: false, mirror: 0, away: false, outside: 0 };
+  const room = { video: v03b, desk: false, focus: 0, leave: 0, gone: false, white: 0, hands: false, mirror: 0, away: false, outside: 0, up: false };
   let next = false;              // 04가 배경을 이어받았는가
   let dark = 0, veil = 1;        // 02가 검게 꺼진 정도 · 방 영상 위에 남은 검정
   let door = 0, walk = 0;        // 지금 보이는 장: 문(V23) · 걸어 들어감(V03a)

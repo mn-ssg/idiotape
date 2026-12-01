@@ -59,7 +59,7 @@ const SCREEN_GLSL = /* glsl */`
   #endif
 `;
 
-// room: 03 – 06과 주고받는 것(js/scene03.js). 넣는 것: room.away(배경을 이 장면이 이어받음 → 06은 손을 뗀다) · room.outside(창밖으로 나간 정도 0 – 1 → 방 기계음이 잦아든다)
+// room: 03 – 06과 주고받는 것(js/scene03.js). 넣는 것: room.away(배경을 이 장면이 이어받음 → 06은 손을 뗀다) · room.outside(창밖으로 나간 정도 0 – 1 → 방 기계음이 잦아든다). 받는 것: room.up(07 → 08이 배경을 이어받음) · room.lift(그때 아파트를 비출 카메라)
 // game: 06(js/scene06.js). busy = 게임을 골라 진행 중(그동안은 TV 화면을 06이 쓴다) · done = 이번에 해 본 게임
 export function createScene67(stage, room, game) {
   let begin = null;
@@ -219,7 +219,7 @@ export function createScene67(stage, room, game) {
   { const d = 1, hh = Math.tan(rad(FOV / 2)) * d; last.scale.set(hh * VIDEO_ASPECT, hh, 1); last.position.z = -d; }
   eye.add(last);
 
-  let apt = null, envOut = false, warmed = false;
+  let apt = null, envOut = false, warmed = false, ground = null;
   const from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3() }, to = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   go.then(() => new HDRLoader().loadAsync('assets/img/M9_night.hdr')).then((map) => {  // 아파트 앞에서 본 밤 도시
     map.mapping = THREE.EquirectangularReflectionMapping;
@@ -260,7 +260,7 @@ export function createScene67(stage, room, game) {
     card.position.set((c[0][0] + c[1][0]) / 2, (c[1][1] + c[2][1]) / 2, c[0][2]);
     picture('assets/img/I67a_room.webp', card.material);
     // 땅: 아파트 그림자 · 창 불빛이 든 그림(가장자리는 투명)
-    const g = data.ground, ground = new THREE.Mesh(new THREE.PlaneGeometry(g.width, g.depth).rotateX(-Math.PI / 2), sheet('assets/img/I67b_ground.webp', 1, false));
+    const g = data.ground; ground = new THREE.Mesh(new THREE.PlaneGeometry(g.width, g.depth).rotateX(-Math.PI / 2), sheet('assets/img/I67b_ground.webp', 1, false));
     ground.position.set(...g.center); ground.renderOrder = -8;
     // 창 불빛 번짐(더하기)
     const w = data.glow, glow = new THREE.Mesh(new THREE.PlaneGeometry(w.width, w.height), sheet('assets/img/I67b_glow.png', w.opacity, true));
@@ -296,6 +296,16 @@ export function createScene67(stage, room, game) {
       lastA = lastB = lastP = -1;
       return;
     }
+    if (ground) ground.visible = !room.up;
+    if (room.up) {                                                     // 07 → 08(js/scene78.js)이 배경을 이어받음: 전환 영상 위에 아파트만 남긴다(영상의 카메라 그대로 · 땅과 밤 공은 숨김). 화면 밖으로 나가면 끈다. 되돌아오면 70 m 자리 그대로
+      const lift = warmed ? room.lift() : null;                        // 지금 화면에 걸린 영상 장의 카메라(아파트가 화면에 없으면 null)
+      layer.on = false; layerOut.on = !!lift;
+      if (lift) { eye.position.copy(lift.p); eye.quaternion.copy(lift.q); fit(eye); eye.updateMatrixWorld(); }
+      night.visible = last.visible = false;
+      room.away = true; room.outside = 1;
+      ambience(0.9, 1);
+      return;
+    }
 
     // ── 배경 ──
     const fa = clamp((p - ORBIT[0]) / (ORBIT[1] - ORBIT[0])) * (FRAMES_A - 1), fb = clamp((p - PASS[0]) / (PASS[1] - PASS[0])) * (FRAMES_B - 1);
@@ -316,7 +326,7 @@ export function createScene67(stage, room, game) {
     if (lastB >= 0 && lastB < cross - 5 && nowB >= cross - 5 && nowB - lastB < 30) wind();                // 창문을 지나는 바람
     lastA = nowA; lastB = nowB; lastP = p;
     room.outside = showB ? smooth(cross - 5, cross + 6, atB) : 0;                      // 방 기계음이 잦아들고
-    ambience(room.outside * 0.9, 1);                                                   // 밤 도시(드론)가 들린다
+    ambience(room.outside * 0.9, 1);                                                   // 밤 도시의 공기 소리가 들린다(드론 소리는 뺌)
 
     // ── 1. CRT ──
     layer.on = !!pose && !!crt && envRoom && !fly;

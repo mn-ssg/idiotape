@@ -4,6 +4,7 @@
 // → 80%까지 스크롤하면 84.5%로 알아서 가서 멈춤(브레이크). 편 손바닥(카메라가 꺼져 있으면 마우스)으로 도시 위를 쓸면 손이 지나간 건물이 닿은 자리부터 번지듯 켜진다
 // → 켜진 만큼 CITY POWER가 차고, 다 차면 남은 건물이 가운데부터 차례로 켜지며 화면 가운데에서 큰 물결. 아파트 빛 지도도 켜진 도시로 바뀐다. 브레이크가 풀린다
 // → 80% 위로 되돌아가면 불이 꺼지고 처음으로. 다시 내려오면 또 멈춰 켤 수 있다
+// → 다 켜진 뒤 84.5%를 지나면 07 → 08(js/scene78.js)로: 둘러보던 고개가 정면으로 돌아오고 글 · 게이지가 사라진 뒤, 배경을 전환 영상이 이어받는다(room.up). 되돌아오면 켜진 도시 그대로
 // 화려한 효과(12-01 · '내가 도시에 불빛을 주는 느낌'): 손바닥이 빛 덩어리가 되어 그 둘레 창이 먼저 밝아지고, 손에서 빛줄기가 뻗고, 청록 → 자홍 빛 꼬리가 남는다.
 //   건물에 불이 붙을 때는 닿은 자리에서 밝은 물결이 건물을 타고 번지고 빛기둥이 하늘로 솟으며, 작은 충격파 고리와 잡음이 인다. 다 켜지면 화면 가운데에서 빛줄기 · 큰 충격파 · 글리치가 한꺼번에 터진다.
 //   빛줄기 · 충격파 · 글리치 셰이더는 js/stage.js(깃허브에서 가져온 것: Erkaman/glsl-godrays · pmndrs/postprocessing · three.js DigitalGlitch)
@@ -12,10 +13,11 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { cue } from './audio.js';
+import { LEAVE } from './scene78.js';
 
 const LOAD_AT = 0.66;              // 06 TV 앞(66%)에 오면 이 장면의 재료를 읽기 시작
 const STOP = [0.80, 0.845];        // 80%까지 스크롤하면 84.5%로 알아서 가서 멈춤(도시가 다 켜지면 풀림)
-const TEXT = [0.806, 0.88];        // LIGHT IT UP이 떠 있는 구간
+const TEXT = [0.806, LEAVE[0] + 0.0004];   // LIGHT IT UP이 떠 있는 구간(하늘로 오르기 시작하면 사라진다)
 const BACK = 0.80;                 // 이 위로 되돌아가면 켠 불이 꺼지고 처음으로(브레이크가 잡기 시작하는 자리)
 const LOOK = [4, 3];               // 마우스로 둘러보기: 좌우 · 위아래 최대 각도(도)
 const LOOK_FOLLOW = 0.05;          // 고개가 마우스를 따라가는 빠르기(매 프레임 남은 각도의 5%: 휙 돌지 않고 천천히)
@@ -104,7 +106,7 @@ const CITY_FRAG = /* glsl */`
   }
 `;
 
-// room: 03 – 06과 주고받는 것(js/scene03.js). 넣는 것: room.hands(손 추적을 돌림) · room.mirror(거울 창)
+// room: 03 – 06과 주고받는 것(js/scene03.js). 넣는 것: room.hands(손 추적을 돌림) · room.mirror(거울 창). 받는 것: room.up(07 → 08이 배경을 이어받음)
 // out: 06 → 07(js/scene67.js)이 건 아파트 3D. town(아파트 좌표의 3D 공간) · eye(카메라) · night(검은 밤 공) · apt(아파트 모델) · on(아파트 3D가 화면에 걸림) · arrive(70 m 자리에 온 정도 0 – 1)
 export function createScene07(stage, textLight, scroll, hand, hud, room, out) {
   let begin = null;
@@ -286,16 +288,28 @@ export function createScene07(stage, textLight, scroll, hand, hud, room, out) {
     brake.open = false;
   }
 
+  // 이 장면이 화면에 없는 동안: 영상 · 글 · 손 받기 · 무대 효과를 쉰다
+  function rest() {
+    v07a.pause(); v07b.pause();
+    text.classList.remove('show'); shade.style.opacity = 0;
+    settle = seenFor = 0; last = null; tip.show = 0; trail.length = path.length = 0;
+    if (loud) { stage.beam.power = 0; stage.beam.points.length = 0; stage.noise = 0; spot.glow = 0; crackle = 0; loud = false; }
+  }
+
   function update(p, dt, time) {
     if (begin && p >= LOAD_AT) { begin(); begin = null; v07a.load(); v07b.load(); }
+    if (room.up && built) {                                            // 07 → 08(js/scene78.js)이 배경을 이어받음: 켜진 도시는 그대로 둔 채 쉰다(되돌아오면 켜진 채로 이어진다)
+      rest();
+      clock += dt;                                                     // 시계는 계속 간다: 떠날 때 남아 있던 빛기둥 · 물결이 되돌아왔을 때 이어서 나오지 않게
+      screen.visible = false;                                          // 도시는 전환 영상이 보여 준다(아파트만 06 → 07이 그 위에 그린다)
+      return;
+    }
     if (!out.on || !built) {                                           // 아직 방 안(또는 그 앞)
-      v07a.pause(); v07b.pause();
-      text.classList.remove('show'); shade.style.opacity = 0;
+      rest();
       if (screen) screen.visible = false;
       out.night.visible = true;
       if (any || done) clear();
-      settle = seenFor = look = 0; last = null; tip.show = 0; trail.length = path.length = 0;
-      if (loud) { stage.beam.power = 0; stage.beam.points.length = 0; stage.noise = 0; spot.glow = 0; crackle = 0; loud = false; }
+      look = 0;
       return;
     }
     clock += dt;
@@ -308,12 +322,13 @@ export function createScene07(stage, textLight, scroll, hand, hud, room, out) {
     screen.visible = v07a.ready && v07b.ready;
     out.night.visible = !screen.visible;
 
-    // ── 마우스로 둘러보기: 70 m 자리에 다 온 뒤에만, 천천히 ──
+    // ── 마우스로 둘러보기: 70 m 자리에 다 온 뒤에만, 천천히. 07 → 08로 떠날 때는 정면으로 돌아온다(전환 영상 첫 장이 정면에서 본 그림) ──
+    const leave = smooth(LEAVE[0], LEAVE[1], p), turn = 1 - leave;
     look = toward(look, out.arrive >= 1 ? 1 : 0, dt / 1.2);
     const follow = 1 - Math.pow(1 - LOOK_FOLLOW, dt * 60);
     view.x += (mouse.nx - view.x) * follow; view.y += (mouse.ny - view.y) * follow;
     if (look > 0) {
-      out.eye.quaternion.premultiply(qYaw.setFromAxisAngle(up, rad(-view.x * LOOK[0] * ease(look)))).multiply(qPitch.setFromAxisAngle(side, rad(-view.y * LOOK[1] * ease(look))));
+      out.eye.quaternion.premultiply(qYaw.setFromAxisAngle(up, rad(-view.x * LOOK[0] * ease(look) * turn))).multiply(qPitch.setFromAxisAngle(side, rad(-view.y * LOOK[1] * ease(look) * turn)));
       out.eye.updateMatrixWorld();
     }
 
@@ -428,9 +443,10 @@ export function createScene07(stage, textLight, scroll, hand, hud, room, out) {
       tip.t = (tip.t + dt / 2.4) % 1;
       hud.guideSwipe([0.14 * W, 0.28 * H, 0.72 * W, 0.86 * H], 0.34 * H, tip.t, tip.show, tip.shrink, [hand.x * W, hand.y * H], 1, 'open');
     }
-    room.hands = true;
-    room.mirror = smooth(STOP[0], STOP[0] + 0.03, p);
+    room.hands = leave < 1;
+    room.mirror = smooth(STOP[0], STOP[0] + 0.03, p) * (1 - leave);
   }
 
-  return { update };
+  // lit: 도시가 다 켜진 뒤 흐른 시간(초). 아직이면 음수(07 → 08 · js/scene78.js가 읽는다)
+  return { update, get lit() { return done && gone <= 0 ? clock - doneAt : -1; } };
 }
