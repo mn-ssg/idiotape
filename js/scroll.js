@@ -58,6 +58,14 @@ export function createScroll() {
     window.scrollTo(0, toY(p));
   }
 
+  // 따라가는 움직임 없이 곧바로 p 자리로 옮긴다(08 PLAY IT AGAIN: 끝 화면에서 그대로 00으로)
+  function jump(p) {
+    auto = null; idle = 0;
+    window.scrollTo(0, toY(p));
+    lastY = window.scrollY;
+    progress = p;
+  }
+
   // 매 프레임 불러 부드럽게 따라간 진행을 돌려준다
   function update(dt) {
     quiet += dt;
@@ -89,5 +97,5 @@ export function createScroll() {
     return progress;
   }
 
-  return { update, go, drive, brake, get progress() { return progress; }, get target() { return toProgress(window.scrollY); }, get quiet() { return quiet; }, get gesture() { return gesture; } };
+  return { update, go, drive, jump, brake, get progress() { return progress; }, get target() { return toProgress(window.scrollY); }, get quiet() { return quiet; }, get gesture() { return gesture; } };
 }

@@ -29,6 +29,7 @@ export function createScene01(stage, textLight) {
 
   const text = document.querySelector('#s01');
   let dark = 0, blown = false;
+  const scene = { update, v00, keep: false };                           // v00 · keep: 08 끝 화면이 PLAY IT AGAIN에서 꺼진 도시 영상을 다시 쓴다(keep을 켜 두면 여기서 멈추지 않는다 · js/scene08.js)
 
   function update(p, dt) {
     if (!table) return;
@@ -48,7 +49,7 @@ export function createScene01(stage, textLight) {
     else if (p < INTO) { stage.show(v01c); v01c.play(); win = table.V01c; }
     else if (p < PAST) { win = scrub(v12, table.V12, INTO, LIGHT); }
     else { win = table.V12[table.V12.length - 1]; }                    // 02부터는 배경을 건드리지 않는다(03이 방 영상을 건다)
-    if (p >= 0.0005) v00.pause();
+    if (p >= 0.0005 && !scene.keep) v00.pause();
     if (p < FRONT || p >= INTO) v01c.pause();
     stage.setLight(win.x, win.y);
 
@@ -86,5 +87,5 @@ export function createScene01(stage, textLight) {
     text.style.transition = dark > 0 ? 'none' : '';                    // 꺼질 때는 화면과 정확히 같이(늦게 따라오지 않게)
   }
 
-  return { update };
+  return scene;
 }

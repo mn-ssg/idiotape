@@ -615,6 +615,28 @@ export function cue(name, ...how) {
       hiss(0.01, 1.0, 0.03 * k, 'lowpass', 1600, 400, 0.7, out);
       for (let i = 0; i < 22; i++) { const r = Math.random(); click(0.18 + r, 0.012, 0.045 * k * (1 - r * 0.7) * (0.4 + 0.6 * Math.random()), 2800 + Math.random() * 4200, 3, out); }
     },
+    // ── 08 끝 화면 ──
+    logoOn() {                                                                                     // 로고가 켜짐: 네온 간판의 차단기가 탁 붙고, 형광등처럼 두 번 떨다가 낮은 웅 소리로 붙어 잦아듦
+      const out = wet(0.5);
+      click(0, 0.02, 0.22, 1500, 1.2, out);
+      click(0.07, 0.012, 0.08, 2600, 2, out);
+      click(0.38, 0.014, 0.12, 2200, 2, out);
+      tone(0.07, 0.1, 0.03, 'sine', 120, 120, out);
+      tone(0.38, 0.16, 0.04, 'sine', 120, 120, out);
+      tone(0.72, 1.9, 0.05, 'sine', 60, 60, out);
+      tone(0.72, 1.5, 0.022, 'sine', 120, 120, out);
+      tone(0.72, 1.1, 0.008, 'sine', 240, 240, out);
+      hiss(0.7, 1.4, 0.014, 'bandpass', 900, 2600, 0.7, out);
+    },
+    cityOff(span = 3) {                                                                            // 도시 불이 바깥부터 꺼짐: 멀리서 차단기가 여기저기 탁탁 떨어지고, 깔려 있던 전기 소리가 낮아지며 잦아듦. 끝에 큰 차단기 하나
+      const out = wet(0.55);
+      tone(0, span + 0.4, 0.03, 'sine', 62, 34, out);
+      tone(0, span, 0.012, 'sine', 124, 68, out);
+      hiss(0, span, 0.022, 'bandpass', 1200, 240, 0.7);
+      for (let i = 0; i < 26; i++) { const r = Math.random(); click(r * span * 0.95, 0.014, 0.035 + 0.06 * r * Math.random(), 1100 + Math.random() * 1500, 1.4, side((Math.random() * 2 - 1) * (1 - r * 0.8), 0.5)); }   // 바깥(양옆)에서 가운데로 모여 든다
+      click(span, 0.03, 0.3, 700, 0.8, out);
+      tone(span, 0.45, 0.14, 'sine', 90, 38, out);
+    },
     ding() {                                                                                       // 안내 손이 나타날 때 작은 "띵" 하나
       const out = wet(0.4);
       tone(0, 0.7, 0.035, 'sine', 1318.5, 1318.5, out);

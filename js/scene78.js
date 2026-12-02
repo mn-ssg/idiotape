@@ -7,7 +7,7 @@
 // 스크롤: 스크롤 자리 = 영상 자리다. 사람이 스크롤하면 알아서 가던 것을 멈추고 그 자리의 장면을 보여 주며(위로 스크롤하면 거꾸로 돌아가 07의 켜진 도시로 돌아온다),
 // 1초 동안 손을 떼면 다시 알아서 간다. 07 멈춤 자리(84.5%)까지 되돌아가 서면 다시 끌고 가지 않는다(도시를 껐다 다시 켜면 또 간다).
 // 코드로 얹는 것: 효과음(오르는 바람 · 폭죽이 올라가는 소리 · 터지는 소리. 드론 소리는 없다 · js/audio.js). 카메라 · 폭죽 시간과 자리는 재료 assets/data/DT_V78.json 그대로
-// 92% 뒤(08 끝 화면)는 아직 없음: 끝 장에 멈춰 있다.
+// 92% 뒤는 08 끝 화면(js/scene08.js): 끝 장 = V08의 29번 장이라, 거기서 켜진 도시 반복 영상이 그대로 이어진다.
 import * as THREE from 'three';
 import { cue } from './audio.js';
 
@@ -96,5 +96,6 @@ export function createScene78(stage, scroll, room, out, city) {
     last = now;
   }
 
-  return { update };
+  // top: 전환 영상의 끝 장(= 00 자리)이 화면에 걸려 있다(08 끝 화면 · js/scene08.js가 여기서 이어받는다)
+  return { update, get top() { return v78.at >= FRAMES - 1; } };
 }

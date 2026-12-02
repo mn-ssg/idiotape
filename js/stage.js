@@ -320,7 +320,7 @@ export function createStage(canvas) {
     clouds: [{ zoom: 1, fade: 1 }, { zoom: 1, fade: 1 }],   // 구름 판 뒤 · 앞: 크기 · 진하기
     get sat() { return fx.uniforms.uSat.value; },
     set sat(v) { fx.uniforms.uSat.value = v; },
-    renderer, video, poster, show, mix, setLight, toScreen, layer, image, update,
+    renderer, video, poster, show, mix, setLight, toScreen, layer, image, plate, update,
   };
 
   const srgb = (tex) => { tex.colorSpace = THREE.SRGBColorSpace; return tex; };
@@ -400,7 +400,7 @@ export function createStage(canvas) {
       mixing = false; front.visible = false;
       if (shown && back.material.map !== shown.texture) { back.material.map = shown.texture; back.material.needsUpdate = true; }
     }
-    if (source === shown) return;
+    if (source === shown) { if (fade <= 0 && front.visible) commit(); return; }   // 겹쳐 넘기던 중이면 바로 끝낸다
     if (front.visible) commit();
     front.material.map = source.texture;
     front.material.needsUpdate = true;
@@ -465,6 +465,18 @@ export function createStage(canvas) {
     return it;
   }
 
+  // 영상 판 자리에 장면이 만든 재질로 한 장을 더 덮는다(08 끝 화면: 켜진 도시 · 꺼진 도시 영상을 건물마다 따로 섞는 판). 영상 판보다 위, 구름 판보다 뒤. on을 켜면 보인다
+  const plates = [];
+  function plate(material, order = 1.5) {
+    material.transparent = true; material.depthTest = false; material.depthWrite = false;   // 앞 영상 판 · 구름 판과 같은 차례(renderOrder)로 그려지게
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.renderOrder = order; mesh.visible = false;
+    world.add(mesh);
+    plates.push(mesh);
+    resize();
+    return { get on() { return mesh.visible; }, set on(v) { mesh.visible = !!v; } };
+  }
+
   // 영상 판이 화면을 꽉 채우게 깐다(object-fit: cover)
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -477,7 +489,7 @@ export function createStage(canvas) {
     for (const c of overCameras) { c.aspect = camera.aspect; c.updateProjectionMatrix(); }
     const viewH = 2 * DIST * Math.tan(THREE.MathUtils.degToRad(FOV / 2)), viewW = viewH * camera.aspect;
     const planeH = Math.max(viewH, viewW / VIDEO_ASPECT), planeW = planeH * VIDEO_ASPECT;
-    for (const m of [back, front, ...clouds]) m.scale.set(planeW, planeH, 1);
+    for (const m of [back, front, ...clouds, ...plates]) m.scale.set(planeW, planeH, 1);
     for (const it of images) it.mesh.scale.set(planeW * it.scale, planeH * it.scale, 1);
     fit.set(planeW / viewW, planeH / viewH);
     fx.uniforms.uAspect.value = camera.aspect;
