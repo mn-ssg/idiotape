@@ -1,19 +1,34 @@
 // 02 거실 (14 – 28%)
 // 검은 공간에 물체 다섯이 차례로 날아와 돌고 다가왔다가 멀어진다(카메라는 고정, 물체가 움직임).
 // WHO 사진 세 겹 16% · SOUND 세 악기 19% · NAME 카세트 22% · RECORDS 음반 상자 25% · AWARD 상패 27% 에서 멈춤. 글은 왼쪽.
+// RECORDS는 음반 여섯 장마다 붙는 자리가 있다(25 – 26%): 지금 음반이 상자 위로 올라오고 그 음반의 대표곡이 나온다.
 import * as THREE from 'three';
 import { glb } from './loaders.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { cue } from './audio.js';
+import { cue, clips } from './audio.js';
 
 const FOV = 30;                                   // 물체를 보는 카메라 세로 시야각
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const TILT = 15;                                  // 마우스를 따라 물체가 기우는 최대 각도
 const FILL = 0.6;                                 // 물체가 멈추면 큰 글자가 채워지는 시간(초)
 const PAPER = 0xf2efe9;
-// 음반 여섯 장 · 상자 앞에서부터(재킷 노드 이름, 넘어갔을 때 나오는 제목 · 발매 연도)
-const ALBUMS = [['sleeve_0805', '0805  ·  2010  ·  EP'], ['sleeve_11111101', '11111101  ·  2011  ·  1ST ALBUM'], ['sleeve_TOURS', 'TOURS  ·  2014  ·  2ND ALBUM'],
-  ['sleeve_RE', 'RE  ·  2016  ·  EP'], ['sleeve_DYSTOPIAN', 'DYSTOPIAN  ·  2017  ·  3RD ALBUM'], ['sleeve_SUBHUMAN', 'SUBHUMAN  ·  2026  ·  4TH ALBUM']];
+// 음반 여섯 장 · 상자 앞에서부터: [재킷 노드 이름, 음반 줄(음반 · 종류 · 연도), 대표곡 제목, 곡 파일, 들려주는 길이(초)]. 곡 파일을 비운 음반은 곡 없이 넘어간다.
+// 곡 파일은 assets/audio/에 이 이름으로 넣는다(하이라이트 30초로 잘라 둔 조각 · 전체 곡은 assets/audio/full/에 두고 저장소에는 올리지 않는다).
+// 파일이 더 길어도 앞에서부터 이 길이만 나오고, 없으면 그 곡만 소리 없이 넘어간다.
+const ALBUMS = [
+  ['sleeve_0805', '0805 · EP · 2010', '0805', 'assets/audio/0805.mp3', 30],
+  ['sleeve_11111101', '11111101 · 정규 1집 · 2011', 'MELODIE', 'assets/audio/melodie.mp3', 30],
+  ['sleeve_TOURS', 'TOURS · 정규 2집 · 2014', 'AIRDROME', 'assets/audio/airdrome.mp3', 30],
+  ['sleeve_RE', 'RE · EP · 2016', '단발머리', 'assets/audio/re.mp3', 30],
+  ['sleeve_DYSTOPIAN', 'DYSTOPIAN · 정규 3집 · 2017', 'DYSTOPIAN', 'assets/audio/dystopian.mp3', 30],
+  ['sleeve_SUBHUMAN', 'SUBHUMAN · 정규 4집 · 2026', 'TABOO (FEAT. SUMIN)', 'assets/audio/taboo.mp3', 30],
+];
+const FIRST = 25, STEP = 0.2;                     // 음반마다 붙는 자리: 25.0 · 25.2 · … · 26.0 %(js/scroll.js의 붙는 자리와 같다)
+const LISTEN = [24.85, 26.3];                     // 곡이 나오는 구간: 상자가 멈출 무렵부터 AWARD로 떠나기 전까지
+const SWAP = 0.6, LEAVE = 1;                      // 곡이 겹쳐 바뀌는 시간 · 칸을 떠날 때 줄어드는 시간(초)
+const SETTLE = 0.25;                              // 이만큼 머문 음반의 곡만 튼다(빨리 넘길 때 곡이 한 장마다 튀어나오지 않게)
+const RAISE = 0.19, RAISE_LAST = 0.1;             // 지금 음반이 상자 위로 올라오는 높이(모델 단위 · 재킷 한 변 ≈ 0.31) · 마지막 SUBHUMAN(LP가 더 빠져나옴)
+const LOAD_AT = 16;                               // WHO 앞(16%)에 오면 곡 파일을 읽기 시작
 
 // 자세 열쇠: [진행 %, 가로, 세로, 크기, 숙임°, 돌림°, 기울임°, 초점]
 // 가로 · 세로는 화면 가운데에서 화면 높이의 절반을 1로 잰 자리, 크기는 물체의 큰 변이 화면 높이에서 차지하는 비율.
@@ -43,8 +58,9 @@ const NAME = [
 const RECORDS = [
   [23.7, 0.7, -2.4, 0.6, 46, -30, 0],
   [24.4, 0.74, -0.1, 0.62, 46, -18, 0],          // 1 아래에서 올라옴 · 위에서 46° 내려다봄
-  [25.0, 0.76, -0.12, 0.74, 38, -8, 0],          // 2 조금 가까이 · 멈춤 · 재킷이 넘어감
-  [26.15, 0.62, -0.5, 0.74, 16, 6, 0],           // 3 덜 내려다보며 마지막 음반이 올라옴
+  [25.0, 0.76, -0.2, 0.74, 38, -8, 0],           // 2 조금 가까이 · 멈춤 · 맨 앞 0805가 올라옴(올라온 재킷 · 연도 꼬리표가 화면 위로 잘리지 않을 만큼만 상자를 내려 둔다)
+  [25.8, 0.76, -0.2, 0.74, 38, -8, 0],           // 다섯 장을 넘기는 동안 같은 구도
+  [26.0, 0.62, -0.47, 0.68, 16, 6, 0],           // 3 덜 내려다보며 마지막 음반이 올라옴(빠져나온 LP까지 화면에 들어오게)
   [26.9, 1.3, -2.6, 0.5, 30, 60, 0],             // 아래로 내려감
 ];
 const AWARD = [
@@ -55,7 +71,7 @@ const AWARD = [
 ];
 
 // 멈춤 자리와 글이 보이는 구간 [멈춤 %, 글 시작, 글 끝]
-const STOPS = [[16, 15.5, 16.5], [19, 18.5, 19.4], [22, 21.6, 22.5], [25, 24.6, 26.1], [27, 26.75, 27.3]];
+const STOPS = [[16, 15.5, 16.5], [19, 18.5, 19.4], [22, 21.6, 22.5], [25, 24.6, 26.35], [27, 26.75, 27.3]];
 
 const clamp = (v) => Math.min(Math.max(v, 0), 1);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -192,10 +208,10 @@ export function createScene02(stage, textLight) {
   }
 
   // 물체 하나: 가운데로 옮기고 큰 변을 1로 맞춘 뒤, 자세 열쇠를 따라 움직인다
-  function actor(src, keys, stop, leave, setup) {
+  function actor(src, keys, stop, leave, setup, rest = stop) {
     const hold = new THREE.Group(), turn = new THREE.Group();   // hold: 자리 + 마우스 기울임 · turn: 자세
     hold.add(turn); hold.visible = false; scene.add(hold);
-    const a = { hold, turn, keys, stop, leave, focus: {}, ready: false, extra: null, web: web(stop * 7 + 3) };
+    const a = { hold, turn, keys, stop, rest, leave, focus: {}, ready: false, extra: null, web: web(stop * 7 + 3) };   // rest: 멈춤이 이어지는 끝 자리(대개 stop과 같다)
     a.spread = SPREAD / keys.find((k) => k[0] === stop)[3];              // 멈춤 자리에서 화면 반지름이 SPREAD가 되는 그물 크기
     loader.loadAsync(src).then(({ scene: root }) => {
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
@@ -226,7 +242,7 @@ export function createScene02(stage, textLight) {
     actor('assets/models/M1.glb', WHO, 16, [16.25, 16.75], who),
     actor('assets/models/M2.glb', SOUND, 19, [19.25, 19.7], sound),
     actor('assets/models/M3.glb', NAME, 22, [22.3, 22.75], name),
-    actor('assets/models/M4.glb', RECORDS, 25, [26.25, 26.7], records),
+    actor('assets/models/M4.glb', RECORDS, 25, [26.25, 26.7], records, FIRST + 5 * STEP),
     actor('assets/models/M5.glb', AWARD, 27, [27.55, 27.9], award),
   ];
 
@@ -385,7 +401,21 @@ export function createScene02(stage, textLight) {
     };
   }
 
-  // ── 02-4 RECORDS: 앞에서부터 재킷이 한 장씩 넘어가고, 마지막 SUBHUMAN이 올라오며 LP가 빠져나온다 ──
+  // ── 02-4 RECORDS: 지금 음반이 상자 위로 올라와 재킷이 다 보이고, 넘기면 내려가며 앞으로 넘어가 상자 앞판에 기댄다. 마지막 SUBHUMAN은 올라오며 LP가 빠져나온다 ──
+  // 자료 줄 자리의 NOW 줄에는 지금 음반의 대표곡 · 음반 줄이 나오고, 곡이 흐른 만큼 가는 선이 찬다(곡은 아래 listen()이 튼다).
+  const music = clips(ALBUMS.map(([, , , file, seconds]) => (file ? [file, seconds] : null)));
+  const albumAt = (pct) => Math.min(Math.max(Math.round((pct - FIRST) / STEP), 0), 5);   // 그 자리에서 올라와 있는 음반
+  let held = -1, heldFor = 0, playing = -1;                                // 머무는 음반 · 머문 시간 · 곡을 튼 음반(-1 = 없음)
+  function listen(album, dt) {
+    heldFor = album === held ? heldFor + dt : 0;
+    held = album;
+    if (held === playing) return;
+    if (held < 0) { music.stop(LEAVE); playing = -1; return; }             // 칸을 떠남: 1초 동안 줄어듦
+    if (heldFor < SETTLE) return;
+    if (!ALBUMS[held][3]) { music.stop(SWAP); playing = held; return; }    // 곡 파일을 비운 음반: 곡 없이 넘어감
+    if (music.play(held, SWAP)) playing = held;                            // 0.6초 겹쳐 바뀜(아직 못 읽은 곡은 읽히는 대로)
+  }
+
   function records(a) {
     a.root.updateMatrixWorld(true);
     const hinge = (node) => {                                              // 아래 모서리를 축으로 넘어가게 감쌈
@@ -397,39 +427,44 @@ export function createScene02(stage, textLight) {
       pivot.attach(node);
       return pivot;
     };
-    const flips = ALBUMS.slice(0, 5).map(([n]) => hinge(a.part(n)));
     const last = a.part('sleeve_SUBHUMAN'), lp = a.part('LP');
-    const lastY = last.position.y;
+    const pull = new THREE.Vector3(0, 1, 0).applyQuaternion(last.quaternion);   // 재킷이 꽂힌 면을 따라 위로(뒤로 5° 기대 있다) → 옆 재킷에 닿지 않고 뽑혀 올라온다
+    const flips = ALBUMS.slice(0, 5).map(([n]) => hinge(a.part(n)));
+    const homes = flips.map((f) => f.position.clone()), lastAt = last.position.clone();
     // LP는 재킷 안에 다 들어가 있다가(반지름 0.15, 재킷 바닥에서 조금 띄움) 재킷 면을 따라 위로만 빠져나온다
     const lpSpin = lp.quaternion.clone(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(0, 1, 0);
     const lpX = 0, lpY = 0.156, lpZ = lp.position.z;
-    const crate = new THREE.Box3().setFromObject(a.part('crate'));
-    const tag = pin('', -110, -70), tagAt = new THREE.Vector3(crate.min.x, crate.max.y, crate.min.z);   // 상자 왼쪽 위 모서리에서
-    a.turn.worldToLocal(tagAt);
     // LP 홈을 스치는 빛
     const glint = new THREE.PointLight(0xffffff, 0, 1.2, 2);
     last.add(glint);
-    const world = new THREE.Vector3();
-    let count = 0, near = false;
+    const now = document.querySelector('#s02 .now'), songEl = now.querySelector('.song b'), albumEl = now.querySelector('.album'), bar = now.querySelector('.bar i');
+    let count = 0, near = false, shown = -1;
+    const ko = (text) => text.replace(/[가-힣]+/g, '<i>$&</i>');   // 한글은 조금 키워 영문 · 숫자와 크기를 맞춘다(css .now i)
     return (pct, dt, time) => {
       let done = 0;
       flips.forEach((f, i) => {
-        const t = smooth(25.08 + i * 0.19, 25.25 + i * 0.19, pct);
-        f.rotation.x = t * rad(17 - i * 0.5);                              // 뒤로 5° 기대 있다가 앞으로 12° 넘어가 상자 앞판에 기댐(더 넘기면 앞판을 뚫음)
-        if (t > 0.5) done = i + 1;
+        const at = FIRST + i * STEP;
+        const rise = i ? smooth(at - 0.1, at - 0.02, pct) : smooth(24.72, 24.98, pct);   // 맨 앞 0805는 상자가 멈추며 올라옴
+        const down = smooth(at + 0.02, at + 0.1, pct), over = smooth(at + 0.03, at + 0.13, pct);   // 다음 장으로 넘기면 내려가며 앞으로 넘어감
+        f.position.copy(homes[i]).addScaledVector(pull, RAISE * rise * (1 - down));
+        f.rotation.x = over * rad(17 - i * 0.5);                           // 뒤로 5° 기대 있다가 앞으로 12° 넘어가 상자 앞판에 기댐(더 넘기면 앞판을 뚫음)
+        if (over > 0.5) done = i + 1;
       });
-      const up = smooth(25.95, 26.25, pct);
-      last.position.y = lastY + up * 0.1;
+      const at = FIRST + 5 * STEP;
+      const up = smooth(at - 0.1, at - 0.02, pct);
+      last.position.copy(lastAt).addScaledVector(pull, up * RAISE_LAST);
       lp.position.set(lpX, lpY + up * 0.19, lpZ);
       lp.quaternion.copy(lpSpin).multiply(spin.setFromAxisAngle(axis, up * 1.2));   // 판이 제 축으로 돎(재킷 면과 나란히)
       glint.position.set(-0.25 + up * 0.5, 0.42, 0.2);
       glint.intensity = Math.sin(up * Math.PI) * 0.05;                     // 가까이 있는 빛이라 약하게(세면 하얀 덩어리로 보임)
       if (done !== count) { if (done > count) cue('flip'); count = done; }
-      tag.text = ALBUMS[Math.min(done, 5)][1];
-      tag.place(world.copy(tagAt).applyMatrix4(a.turn.matrixWorld), pct > 24.75 && pct < 26.4);
-      const at = Math.abs(pct - 25) < 0.25;
-      if (at && !near) cue('needle');
-      near = at;
+      // NOW 줄: 지금 올라와 있는 음반
+      const album = albumAt(pct);
+      if (album !== shown) { shown = album; songEl.innerHTML = ko(ALBUMS[album][2] || '—'); albumEl.innerHTML = ko(ALBUMS[album][1]); }
+      bar.style.transform = `scaleX(${playing === album && ALBUMS[album][3] ? music.progress : 0})`;
+      const stop = Math.abs(pct - 25) < 0.25;
+      if (stop && !near) cue('needle');
+      near = stop;
     };
   }
 
@@ -520,6 +555,8 @@ export function createScene02(stage, textLight) {
       pan.lit = clamp(pan.lit + (lit ? dt : -dt) / FILL);
     }
     document.querySelector('#s02').classList.toggle('on', on);
+    if (pct >= LOAD_AT) music.load();
+    listen(on && pct > LISTEN[0] && pct < LISTEN[1] ? albumAt(pct) : -1, dt);
     if (!on) return;
 
     const follow = 1 - Math.pow(1 - 0.06, dt * 60);
@@ -539,7 +576,7 @@ export function createScene02(stage, textLight) {
       if (!a.hold.visible) return;
       const [x, y, s, rx, ry, rz, f] = sample(a.keys, pct, a.focus);
       const d = 1 / (s * 2 * TAN);
-      const still = 1 - smooth(0.15, 0.8, Math.abs(pct - a.stop));          // 멈춤 자리에서는 천천히 돌며 떠 있음
+      const still = 1 - smooth(0.15, 0.8, Math.max(a.stop - pct, pct - a.rest, 0));   // 멈춤 자리에서는 천천히 돌며 떠 있음(RECORDS는 음반을 넘기는 내내)
       a.turn.rotation.set(rad(rx), rad(ry + still * 9 * Math.sin(time * 0.5 + i)), rad(rz));
       a.turn.position.copy(f).applyEuler(a.turn.rotation).negate();        // 초점이 hold 자리에 오게
       a.hold.position.set(x * squeeze * d * TAN, (y + still * 0.012 * Math.sin(time * 0.8 + i * 2)) * d * TAN, -d);

@@ -20,6 +20,11 @@ const SCENES = [0, 0.14, 0.28, 0.36, 0.46, 0.64, 0.76, 0.92, 1];    // 장면 01
 const $ = (s) => document.querySelector(s);
 const root = document.documentElement;
 
+// 새로고침하면(직접 누르거나, 브라우저 · 편집기가 알아서 다시 읽거나) 브라우저가 보던 자리로 스크롤을 되돌려 놓는다 → 시작 화면 뒤에 보던 장면이 그대로 떠 버린다.
+// 언제나 맨 위(00)에서 시작한다. 되돌리는 때가 브라우저마다 달라서, PRESS PLAY를 누르기 전에는 매 프레임에서도 맨 위에 붙잡아 둔다(frame)
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+window.scrollTo(0, 0);
+
 const stage = createStage($('#stage'));           // 배경(영상 · 구름 · 화면 효과)
 const scroll = createScroll();                    // 스크롤 → 진행
 const textLight = createTextLight();              // 글자 빛
@@ -119,6 +124,7 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (scene06.playing) { requestAnimationFrame(frame); return; }                   // 게임을 하는 동안은 뒤 화면을 그리지 않는다(게임이 느려지지 않게)
+  if (!started && window.scrollY > 0) scroll.jump(0);                              // 시작 화면은 언제나 맨 위(새로고침으로 스크롤이 되돌아온 경우)
   const p = scroll.update(dt);
   step(p, dt, now / 1000);
   if (again) { again = false; rewind(now / 1000); }

@@ -1,4 +1,4 @@
-// 효과음. 배경 음악은 없다(곡은 05 애니메이션에서만 · 영상에 든 소리를 song()으로 같은 출구에 건다. 06 게임은 게임이 제 소리를 낸다). 00 – 01에는 새벽 밤 공기, 03 방에는 기계음이 아주 옅게 깔린다. 04는 카세트를 감는 소리.
+// 효과음. 배경 음악은 없다(곡은 02 RECORDS의 대표곡 조각 clips()와 05 애니메이션에서만 · 05는 영상에 든 소리를 song()으로 같은 출구에 건다. 06 게임은 게임이 제 소리를 낸다). 00 – 01에는 새벽 밤 공기, 03 방에는 기계음이 아주 옅게 깔린다. 04는 카세트를 감는 소리.
 let ctx, master, on = true, room, night, nightLevel = -1;
 
 function audio() {
@@ -206,6 +206,63 @@ export function song(el) {
 export function songVolume(v) {
   songLevel = v;
   if (songGain) songGain.gain.setTargetAtTime(v, ctx.currentTime, 0.03);   // 뚝 끊기지 않게 아주 짧게 따라감
+}
+
+// 02 RECORDS 대표곡 조각: 음반을 넘기면 그 음반의 곡이 원본 그대로 나온다(거르거나 잡음을 얹지 않는다). 효과음과 같은 출구라 SOUND를 끄면 같이 꺼진다.
+// list = [[파일, 들려주는 길이(초)] 또는 null(곡 없음), …]. 파일이 더 길면 앞에서부터 그 길이만 쓰고, 파일이 없으면 그 곡만 조용히 건너뛴다.
+const MUSIC = 0.8;             // 곡 세기(1 = 파일에 든 그대로 · 05 애니메이션 곡의 처음 값과 같다). 더 작게 · 크게는 이 값만 바꾸면 된다
+const CLIP_IN = 0.5, CLIP_OUT = 0.5;   // 조각의 처음과 끝을 줄이는 시간(초). 미리 줄여 둔 파일이면 그 위에 한 번 더 걸릴 뿐이다
+export function clips(list) {
+  const bufs = list.map(() => null);
+  let asked = false, cur = null;                   // cur: 지금 나오는 곡 { src, out, from, len }
+  // 겹쳐 바뀌는 동안 전체 크기가 꺼지지 않게, 줄어드는 쪽은 cos · 커지는 쪽은 sin 모양으로
+  const fall = Float32Array.from({ length: 33 }, (_, i) => Math.cos(i / 32 * Math.PI / 2)), rise = fall.map((v, i) => Math.sin(i / 32 * Math.PI / 2) * MUSIC);
+  // 파일을 읽어 둔다(한 번만). 길이만큼만 남기고 나머지는 버린다
+  function load() {
+    if (asked) return;
+    asked = true;
+    list.forEach(async (item, i) => {
+      if (!item) return;
+      try {
+        const res = await fetch(item[0]);
+        if (!res.ok) return;
+        const ac = audio(), full = await ac.decodeAudioData(await res.arrayBuffer());
+        const n = Math.min(full.length, Math.ceil(item[1] * full.sampleRate));
+        if (n === full.length) { bufs[i] = full; return; }
+        const cut = ac.createBuffer(full.numberOfChannels, n, full.sampleRate);
+        for (let c = 0; c < full.numberOfChannels; c++) cut.copyToChannel(full.getChannelData(c).subarray(0, n), c);
+        bufs[i] = cut;
+      } catch { /* 파일이 없거나 못 읽으면 그 곡 없이 간다 */ }
+    });
+  }
+  // 지금 곡을 fade초 동안 줄여 끈다
+  function stop(fade) {
+    if (!cur) return;
+    const t = ctx.currentTime;
+    cur.out.gain.setValueCurveAtTime(fall, t, fade);
+    cur.src.stop(t + fade + 0.05);
+    cur = null;
+  }
+  // i번 곡을 처음부터 튼다. 나오던 곡은 fade초 동안 줄어들고 새 곡은 fade초 동안 커진다(겹쳐 바뀜). 아직 못 읽었으면 false
+  function play(i, fade) {
+    const buf = bufs[i];
+    if (!buf) return false;
+    stop(fade);
+    const ac = audio(), t = ac.currentTime, len = buf.duration;
+    const src = ac.createBufferSource(), shape = ac.createGain(), out = ac.createGain();
+    src.buffer = buf;
+    shape.gain.setValueCurveAtTime(rise, t, Math.min(Math.max(fade, CLIP_IN), len / 3));   // 조각 모양: 처음에 커지고 끝에서 줄어든다
+    shape.gain.setValueAtTime(MUSIC, t + len - Math.min(CLIP_OUT, len / 3));
+    shape.gain.linearRampToValueAtTime(0, t + len);
+    src.connect(shape).connect(out).connect(master);                        // out: 다른 곡으로 넘어갈 때 줄이는 손잡이
+    src.start(t);
+    cur = { src, out, from: t, len };
+    return true;
+  }
+  return {
+    load, play, stop,
+    get progress() { return cur ? Math.min((ctx.currentTime - cur.from) / cur.len, 1) : 0; },   // 지금 곡이 흐른 만큼 0 – 1(끝나면 1)
+  };
 }
 
 // 00 시작 버튼 · 전원이 켜지는 소리.

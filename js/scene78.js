@@ -59,7 +59,7 @@ export function createScene78(stage, scroll, room, out, city) {
     // ── 스크롤 없이 알아서 가기 ──
     if (lit < 0) passed = false; else if (target >= MELT[1]) passed = true;
     const leaving = lit >= HOLD && !passed && Math.abs(target - STOP) < 0.0008;      // 도시가 막 다 켜짐: 한 번만 끌고 간다
-    const inside = lit >= 0 && target > STOP + 0.0008 && target < RISE[1] - 1e-5;
+    const inside = lit >= 0 && target > STOP + 0.0008 && target < RISE[1] - 5e-5;   // 끝 자리 판정은 js/scene08.js와 같은 값(정수 px 스크롤에서 1px 못 미쳐도 08이 이어받게)
     if (scroll.quiet < WAIT || !v78.ready) auto = false;                             // 사람이 스크롤하는 중(또는 영상이 아직 안 읽힘)
     else if (!auto && (leaving || inside)) { auto = true; pos = target; }
     if (auto) {

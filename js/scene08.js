@@ -138,7 +138,8 @@ export function createScene08(stage, scroll, room, start, rise, restart) {
     const up = room.up && built && table, target = scroll.target;
 
     // ── 스크롤 없이 알아서 가기: 07 → 08에 이어 100%까지 ──
-    const inside = up && target >= ZONE[0] - 1e-5 && target < ZONE[1] - 1e-5;
+    // 92% 자리 판정은 js/scene78.js와 같은 값(ZONE[0] - 5e-5)으로 맞춘다: 스크롤 자리를 정수 px로만 두는 브라우저(Safari)에서는 92%가 1px(진행 약 4e-5)까지 못 미칠 수 있다
+    const inside = up && target >= ZONE[0] - 5e-5 && target < ZONE[1] - 1e-5;
     if (scroll.quiet < WAIT || !up) auto = false;
     else if (!auto && inside) { auto = true; pos = target; }
     if (auto) {

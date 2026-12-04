@@ -355,7 +355,7 @@ export function createScene06(stage, textLight, scroll, hand, hud, room) {
     if (target < STOP[0] - 0.002) brake.open = false;                                    // 위로 되돌아가면 다시 70%에서 멈춘다
     const atStop = Math.abs(target - STOP[1]) < 0.0002;
     if (atStop && scroll.quiet > 0.35) brake.open = true;                                // 멈춘 뒤에는 막지 않는다(고르지 않고 더 스크롤하면 넘어감)
-    const before = target >= IN - 0.00002 && target < STOP[1] - 0.0001, flying = launched && !back && !homing && target >= STOP[1] - 0.0002 && target < END - 0.00005;
+    const before = target >= IN - 0.00004 && target < STOP[1] - 0.0001, flying = launched && !back && !homing && target >= STOP[1] - 0.0002 && target < END - 0.00005;
     if (back) {                                                                          // 게임을 닫은 뒤: 왔던 길을 거꾸로(V06c 거꾸로) 70%까지. 사람이 스크롤해도 끝까지 간다
       auto = false;
       backWait -= dt;
